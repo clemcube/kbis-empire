@@ -18,6 +18,7 @@ export const GROWTH_2026 = {
       contributionFormation: 0.01, // passe de 0,55 % à 1 % de la masse salariale
       contributionFormationAvant: 0.0055,
       versementMobilite: 'PARAM_COMMUNE', // selon commune — paramètre de partie
+      versementMobilitePlafond: 0.032, // APPROX — plafond francilien 2026
     },
     s20: {
       oeth: { tauxObligation: 0.06, contributionParBeneficiaireManquantSmicH: [400, 600] }, // APPROX AGEFIPH

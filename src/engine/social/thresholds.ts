@@ -213,16 +213,11 @@ export function cacObligatoire(input: {
   return { obligatoire: true, honorairesEstimes: honorairesMin + (honorairesMax - honorairesMin) * t }
 }
 
-// APPROX — plafond du taux de versement mobilité calé sur le plafond francilien 2026 (3,2 %) ;
-// GROWTH_2026.seuils.s11.versementMobilite ne porte que 'PARAM_COMMUNE' (taux = paramètre de
-// partie), la borne vit donc ici, isolée et documentée (LIMITES.md).
-const VERSEMENT_MOBILITE_TAUX_MAX = 0.032
-
 /** Versement mobilité mensuel : taux de la commune (paramètre de partie) borné à [0 ; plafond]. */
 export function versementMobilite(input: {
   masseSalarialeMensuelle: number
   tauxCommune: number
 }): number {
-  const taux = Math.min(VERSEMENT_MOBILITE_TAUX_MAX, Math.max(0, input.tauxCommune))
+  const taux = Math.min(GROWTH_2026.seuils.s11.versementMobilitePlafond, Math.max(0, input.tauxCommune))
   return input.masseSalarialeMensuelle * taux
 }

@@ -6,10 +6,25 @@
 
 import type { Rng } from '../rng'
 import type { EtatPartie, LigneFlux, RegimeTVAEtat } from '../sim/state'
+import type { Directeur, PosteDirecteur } from '../org/orgchart'
 import { LEGAL_FR_2026 } from '../../data/legalFR2026'
 import { TIRAGE_EVENEMENTS } from '../../data/events'
 
 // ————————————————————————————————— Types —————————————————————————————————
+
+/**
+ * Extension acte III de l'état de partie — champs OPTIONNELS pour rester compatible avec
+ * les sauvegardes et les appels P2/P3 (un EtatPartie nu est un EtatEvenements valide).
+ * Tout reste du JSON pur (sérialisable tel quel).
+ */
+export interface ExtensionEtatActe3 {
+  /** Climat social 0-100 (absent = CLIMAT_SOCIAL_DEFAUT). Mémoire longue des choix sociaux. */
+  climatSocial?: number
+  /** Directeurs en poste (organigramme acte III — engine/org/orgchart). */
+  directeurs?: Directeur[]
+}
+
+export type EtatEvenements = EtatPartie & ExtensionEtatActe3
 
 export type EffetEvenement =
   | { type: 'TRESO_DELTA'; montant: number }
@@ -27,6 +42,12 @@ export type EffetEvenement =
   | { type: 'TVA_ELUDEE'; montant: number }
   | { type: 'CONTROLE_URSSAF' }
   | { type: 'CONTROLE_FISCAL' }
+  // ————— Effets acte III (P4) —————
+  | { type: 'CLIMAT_SOCIAL_DELTA'; delta: number }
+  | { type: 'GREVE'; joursParMois: number; moisDuree: number }
+  | { type: 'DEPART_DIRECTEUR'; poste: PosteDirecteur }
+  | { type: 'SUBVENTION'; libelle: string; montant: number }
+  | { type: 'AUDIT_CAC' }
 
 export interface ChoixEvenement {
   libelle: string
@@ -45,6 +66,8 @@ export interface EvenementDef {
     regimesTVA?: RegimeTVAEtat[]
     /** Format 'annee-mois' (ex. '2026-09') : l'événement n'est éligible QUE ce mois-là, et y est alors garanti. */
     dateExacte?: string
+    /** Effectif minimal (salariés) requis pour que l'événement soit éligible (acte III). */
+    effectifMin?: number
   }
   poids: number
   unique: boolean
@@ -65,6 +88,17 @@ const CONTROLE_BLANC_SCORE_LEGALITE = 2
 // APPROX — conversion jours de retard client → mois de jeu (granularité mensuelle du moteur).
 const JOURS_PAR_MOIS_DE_JEU = 30
 
+// Climat social par défaut quand l'état ne le porte pas encore (design — partie qui démarre
+// sans historique social : ni euphorie ni fronde).
+const CLIMAT_SOCIAL_DEFAUT = 70
+
+// Résolution AUDIT_CAC (design) : sous ce score de légalité OU en présence d'irrégularités
+// traçables, le commissaire aux comptes certifie AVEC RÉSERVES ; sinon certification sans
+// réserve, qui assainit légèrement le dossier.
+const AUDIT_CAC_SEUIL_SCORE_RESERVES = 60
+const AUDIT_CAC_SCORE_RESERVES = -5
+const AUDIT_CAC_SCORE_CERTIFICATION = 2
+
 function clamp(valeur: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, valeur))
 }
@@ -73,9 +107,15 @@ function cleMoisCourant(etat: EtatPartie): string {
   return `${etat.meta.annee}-${String(etat.meta.moisCalendaire).padStart(2, '0')}`
 }
 
-/** Acte dérivé de l'effectif (approximation P2) : < seuil salariés → acte 1, sinon acte 2. */
-function acteCourant(etat: EtatPartie): number {
-  return etat.salaries.length < TIRAGE_EVENEMENTS.seuilEffectifActe2 ? 1 : 2
+/**
+ * Acte dérivé de l'effectif (approximation P2, fallback P4 — l'acte RÉEL de la partie vient
+ * de sim/acte.ts et se passe en paramètre) :
+ * < seuilEffectifActe2 → acte 1 ; < seuilEffectifActe3 → acte 2 ; sinon acte 3.
+ */
+function acteDeriveDeLEffectif(effectif: number): number {
+  if (effectif < TIRAGE_EVENEMENTS.seuilEffectifActe2) return 1
+  if (effectif < TIRAGE_EVENEMENTS.seuilEffectifActe3) return 2
+  return 3
 }
 
 // ————————————————————————————————— Tirage —————————————————————————————————
@@ -97,15 +137,22 @@ function tiragePondere(pool: EvenementDef[], rng: Rng, multPoidsNegatifs: number
 /**
  * Tire 0 à 2 événements du mois (pondérés, sans doublon), après filtrage par tags.
  * Un événement dont `dateExacte` correspond au mois calendaire courant est TOUJOURS tiré.
+ * `effectif` (optionnel, compat P2/P3) : effectif retenu pour le filtre `effectifMin` —
+ * à défaut, le nombre de salariés de l'état.
+ * `acte` (optionnel, P4) : acte RÉEL de la partie (sim/acte.ts — une levée de fonds fait
+ * passer en acte 3 sans franchir les 50) — à défaut, dérivé de l'effectif.
  */
 export function tirerEvenements(input: {
   etat: EtatPartie
   defs: EvenementDef[]
   rng: Rng
   multPoidsNegatifs: number
+  effectif?: number
+  acte?: number
 }): EvenementDef[] {
   const { etat, defs, rng, multPoidsNegatifs } = input
-  const acte = acteCourant(etat)
+  const effectif = input.effectif ?? etat.salaries.length
+  const acte = input.acte ?? acteDeriveDeLEffectif(effectif)
   const cleMois = cleMoisCourant(etat)
 
   const eligibles = defs.filter((def) => {
@@ -114,6 +161,7 @@ export function tirerEvenements(input: {
     if (def.tags.scoreLegaliteMax !== undefined && etat.scoreLegalite > def.tags.scoreLegaliteMax) return false
     if (def.tags.regimesTVA !== undefined && !def.tags.regimesTVA.includes(etat.entreprise.regimeTVA)) return false
     if (def.tags.dateExacte !== undefined && def.tags.dateExacte !== cleMois) return false
+    if (def.tags.effectifMin !== undefined && effectif < def.tags.effectifMin) return false
     if (def.unique && etat.evenementsVus.includes(def.id)) return false
     return true
   })
@@ -160,15 +208,18 @@ function montantRedressement(baseEludee: number): number {
  * Applique une liste d'effets à l'état — pure : l'état d'entrée n'est jamais muté,
  * un clone est retourné avec les lignes de flux de trésorerie générées.
  * `evenementId` (optionnel) trace l'origine des effets temporisés dans `effetsActifs`.
+ * `alertes` : messages à remonter dans le rapport mensuel (réserves d'audit…) — champ
+ * additionnel, les appelants P2/P3 qui déstructurent { etat, lignes } restent valides.
  */
 export function appliquerEffets(input: {
-  etat: EtatPartie
+  etat: EtatEvenements
   effets: EffetEvenement[]
   rng: Rng
   evenementId?: string
-}): { etat: EtatPartie; lignes: LigneFlux[] } {
+}): { etat: EtatEvenements; lignes: LigneFlux[]; alertes: string[] } {
   const etat = structuredClone(input.etat)
   const lignes: LigneFlux[] = []
+  const alertes: string[] = []
   const origine = input.evenementId ?? 'evenement'
 
   for (const effet of input.effets) {
@@ -283,10 +334,56 @@ export function appliquerEffets(input: {
         }
         break
       }
+      case 'CLIMAT_SOCIAL_DELTA': {
+        etat.climatSocial = clamp((etat.climatSocial ?? CLIMAT_SOCIAL_DEFAUT) + effet.delta, 0, 100)
+        break
+      }
+      case 'GREVE': {
+        // APPROX — granularité mensuelle du moteur : les jours de grève sont traduits en
+        // effet actif CAPACITE_MULT de facteur 1 − jours/30 (borné [0, 1]) pendant moisDuree.
+        const facteur = clamp(1 - effet.joursParMois / JOURS_PAR_MOIS_DE_JEU, 0, 1)
+        etat.effetsActifs.push({
+          evenementId: origine,
+          type: 'CAPACITE_MULT',
+          facteur,
+          moisFin: etat.meta.mois + effet.moisDuree,
+        })
+        break
+      }
+      case 'DEPART_DIRECTEUR': {
+        // Retire le directeur du poste s'il existe — sans organigramme (état P2/P3), no-op.
+        if (etat.directeurs !== undefined) {
+          etat.directeurs = etat.directeurs.filter((directeur) => directeur.poste !== effet.poste)
+        }
+        break
+      }
+      case 'SUBVENTION': {
+        etat.treso += effet.montant
+        lignes.push({ libelle: effet.libelle, montant: effet.montant })
+        break
+      }
+      case 'AUDIT_CAC': {
+        // Certification avec réserves si le dossier est douteux (score de légalité sous le
+        // seuil de design) OU si des irrégularités traçables subsistent ; sinon certification
+        // sans réserve, qui crédibilise légèrement le dossier.
+        const irregularitesTotales =
+          etat.irregularites.cotisationsEludees +
+          etat.irregularites.tvaEludee +
+          etat.irregularites.caDissimule
+        if (etat.scoreLegalite < AUDIT_CAC_SEUIL_SCORE_RESERVES || irregularitesTotales > 0) {
+          etat.scoreLegalite = clamp(etat.scoreLegalite + AUDIT_CAC_SCORE_RESERVES, 0, 100)
+          alertes.push(
+            'Audit du commissaire aux comptes : certification AVEC RÉSERVES — le rapport, transmis au greffe, mentionne des points « appelant votre vigilance ».',
+          )
+        } else {
+          etat.scoreLegalite = clamp(etat.scoreLegalite + AUDIT_CAC_SCORE_CERTIFICATION, 0, 100)
+        }
+        break
+      }
     }
   }
 
-  return { etat, lignes }
+  return { etat, lignes, alertes }
 }
 
 // ————————————————————————————————— Effets temporisés —————————————————————————————————

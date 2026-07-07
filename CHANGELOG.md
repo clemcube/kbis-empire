@@ -1,5 +1,27 @@
 # CHANGELOG — KBIS : EMPIRE
 
+## [0.4.0] — 2026-07-07 — P4 : acte III « L'Usine » (50-249 salariés)
+
+- **Participation obligatoire** : formule légale RSP = ½ × (B − 5 % C) × (S/VA) telle quelle
+  (golden T11), forfait social 0/0/20 % selon effectif et dispositif (T12), versée en avril N+1.
+- **Seuils sociaux** : obligations cumulatives 11/20/50/250 (formation 1 %, OETH, index égalité,
+  CAC 2 des 3 critères, taxe apprentissage), branchées dans l'échéancier réel.
+- **Export UE** : autoliquidation intracom, OSS (TVA du pays de destination au-delà de 10 k€ —
+  golden T13), état récapitulatif.
+- **Série A** : cap table, levée de fonds avec dilution exacte (golden T16), stades et bornes de
+  term sheet, valorisation.
+- **Délégation** : organigramme de 4 directeurs (candidats seedés compétence↔salaire), politiques
+  (pricing/recrutement/marketing), micro-management qui brûle l'énergie du dirigeant.
+- **NAO & climat social** : bornes moteur (inflation, croissance, climat), résolution
+  acceptation/grève, inaction sanctionnée — le persona syndical IA arrivera en P7 dans ces bornes.
+- **Agrégation R9** : à l'entrée en acte III, les salariés individuels migrent en pools d'ETP
+  par service (masse salariale conservée au centime).
+- **Événements acte III** (+30, pool ≈ 105) : élection CSE, prud'hommes, NAO, audit CAC,
+  cyber-rançon, France 2030, départ du bras droit…
+- **UI acte III** : onglet Direction (organigramme, politiques, dialogue NAO borné, cap table
+  avec préviz de dilution), KPIs masse salariale/CA et climat social.
+- **713 tests verts** (golden T1-T13 + T16), acte III jouable prouvé headless sur 24 mois.
+
 ## [0.3.0] — 2026-07-07 — P3 : le jeu est jouable (Phase 0 + cockpit)
 
 - **Simulateur de statut au € près** (cœur pédagogique) : micro / micro-VL / EI réel / EURL-IR /

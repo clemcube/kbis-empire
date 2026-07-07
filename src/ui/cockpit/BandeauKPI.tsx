@@ -7,7 +7,17 @@ import { BadgeLegalite } from '../composants/BadgeLegalite'
 import { EtoilesReputation } from '../composants/EtoilesReputation'
 import { JaugeEnergie } from '../composants/JaugeEnergie'
 import { MontantEuro } from '../composants/MontantEuro'
-import { libelleMoisJeu } from './formats'
+import { libelleMoisJeu, pourcentage } from './formats'
+
+/** KPI de direction (acte III) : cumuls annuels du moteur (compteurs) et climat social. */
+export interface KpiDirection {
+  /** Masse salariale brute cumulée sur l'année civile (compteurs.masseSalarialeAnnee). */
+  masseSalarialeAnnee: number
+  /** CA facturé cumulé sur l'année civile (compteurs.caFactureAnnee). */
+  caFactureAnnee: number
+  /** Climat social 0-100 porté par l'état. */
+  climatSocial: number
+}
 
 export interface BandeauKPIProps {
   moisCalendaire: number
@@ -20,6 +30,8 @@ export interface BandeauKPIProps {
   reputation: number
   energie: number
   scoreLegalite: number
+  /** Renseigné uniquement en acte ≥ 3 — les KPI de direction restent invisibles avant. */
+  direction?: KpiDirection | null
   onOuvrirSauvegardes: () => void
 }
 
@@ -33,6 +45,7 @@ export function BandeauKPI({
   reputation,
   energie,
   scoreLegalite,
+  direction = null,
   onOuvrirSauvegardes,
 }: BandeauKPIProps) {
   return (
@@ -84,6 +97,25 @@ export function BandeauKPI({
             <p className="libelle-cerfa text-xs font-semibold opacity-75">Énergie du dirigeant</p>
             <JaugeEnergie valeur={energie} />
           </div>
+
+          {direction !== null && (
+            <>
+              <div>
+                <p className="libelle-cerfa text-xs font-semibold opacity-75">Masse sal. / CA</p>
+                {/* Σ de présentation : ratio de deux cumuls annuels du moteur — aucun calcul légal. */}
+                <p className="chiffres text-lg">
+                  {direction.caFactureAnnee > 0
+                    ? pourcentage(direction.masseSalarialeAnnee / direction.caFactureAnnee)
+                    : '— (exercice vierge)'}
+                </p>
+              </div>
+
+              <div>
+                <p className="libelle-cerfa text-xs font-semibold opacity-75">Climat social</p>
+                <JaugeEnergie valeur={direction.climatSocial} libelle="Climat social" />
+              </div>
+            </>
+          )}
 
           <BadgeLegalite score={scoreLegalite} className="self-center" />
         </div>

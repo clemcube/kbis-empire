@@ -82,6 +82,8 @@ export function creerPartie(input: CreerPartieInput): EtatPartie {
       ? LEGAL_FR_2026.micro.acreDureeTrimestres * MOIS_PAR_TRIMESTRE
       : LEGAL_FR_2026.tns.acreSocietes.dureeMois
 
+  const capitalSocial = LEGAL_FR_2026.statuts[input.statut].capitalMin
+
   return {
     version: 1,
     meta: {
@@ -104,7 +106,7 @@ export function creerPartie(input: CreerPartieInput): EtatPartie {
       vflActive: false,
       moisCreation: 1,
       acreMoisRestants,
-      capitalSocial: LEGAL_FR_2026.statuts[input.statut].capitalMin,
+      capitalSocial,
       tauxTVAVentes: archetype.tauxTVAVentes,
       prixVente: archetype.prixReference,
       prixReference: archetype.prixReference,
@@ -152,6 +154,10 @@ export function creerPartie(input: CreerPartieInput): EtatPartie {
       tvaNetteCumuleeAnnee: 0,
       anneesDepassementPlafondMicro: 0,
       moisImpayesFiscauxConsecutifs: 0,
+      // P4 — capitaux propres approchés initialisés au capital social (C de la participation).
+      capitauxPropres: capitalSocial,
+      masseSalarialeAnnee: 0,
+      coutsVariablesAnnee: 0,
     },
     irregularites: { cotisationsEludees: 0, tvaEludee: 0, caDissimule: 0 },
     effetsActifs: [],

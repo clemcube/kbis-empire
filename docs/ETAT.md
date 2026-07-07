@@ -1,6 +1,6 @@
 # ÉTAT DU PROJET — KBIS : EMPIRE
 
-Dernière mise à jour : 2026-07-07 — P0 à P3 terminés, portes vertes (QA finale P3, sprint finissable vérifié).
+Dernière mise à jour : 2026-07-07 — P0 à P4 terminés, portes vertes (QA finale P4, acte III jouable vérifié).
 
 ## Phases
 
@@ -8,7 +8,7 @@ Dernière mise à jour : 2026-07-07 — P0 à P3 terminés, portes vertes (QA fi
 - [x] **P1** Moteur fiscal/social FR : legalFR2026.ts + engine/fiscal|social + golden T1-T10 verts
 - [x] **P2** Simulation actes I-II (marché, concurrents heuristiques, tréso/BFR, saves IndexedDB)
 - [x] **P3** Phase 0 + simulateur de statut + cockpit jouable (mode Sprint finissable)
-- [ ] P4 Acte III (seuils sociaux, participation, NAO, délégation, CAC, export UE)
+- [x] **P4** Acte III (seuils sociaux, participation, NAO, délégation, CAC, export UE)
 - [ ] P5 Acte IV (holding, intégration fiscale, M&A, LBO, consolidation)
 - [ ] P6 Acte V (9 pays, prix de transfert, change, Pilier 2, CBAM, IPO, worker)
 - [ ] P7 Couche IA (providers + 11 personas + garde-fous Zod)
@@ -163,7 +163,146 @@ Dernière mise à jour : 2026-07-07 — P0 à P3 terminés, portes vertes (QA fi
   `ticket`/`valoPreMoney`/`dilution` en `number[]` — absorbé côté consommateur par
   destructuration à défauts (le fichier data est hors périmètre d'écriture).
 
-## Prochaine étape : P4
+### P4 — événements acte III + nouveaux effets (auteur-events) — 2026-07-07
 
-Acte III : seuils sociaux, participation, NAO, délégation, CAC, export UE. Rappels notés :
-anomalie d'équilibrage `marketplace-services` (P9), politique d'embauche du bot headless.
+- **Moteur** (`engine/events/eventEngine.ts`, étendu sans casser P2/P3) : 5 nouveaux effets —
+  `CLIMAT_SOCIAL_DELTA` (champ optionnel `climatSocial`, défaut 70, borné 0-100), `GREVE`
+  (traduit en effet actif `CAPACITE_MULT` facteur 1 − jours/30 borné [0, 1] — APPROX
+  granularité mensuelle), `DEPART_DIRECTEUR` (retire le directeur du poste, no-op sans
+  organigramme), `SUBVENTION` (encaissement + ligne de flux), `AUDIT_CAC` (réserves si
+  score < 60 OU irrégularités > 0 : légalité −5 + alerte ; sinon certification +2).
+  Type `EtatEvenements = EtatPartie & { climatSocial?; directeurs? }` (compat sauvegardes) ;
+  `appliquerEffets` retourne en plus `alertes: string[]` ; tag `effectifMin` filtré par
+  `tirerEvenements` (paramètre optionnel `effectif`, défaut `salaries.length` — appels P2/P3
+  inchangés) ; acte 3 dérivé de l'effectif ≥ `TIRAGE_EVENEMENTS.seuilEffectifActe3` (50).
+- **Données** (`src/data/events.ts`, les 72 existants intacts) : **31 événements acte III
+  réels** (pool total 103), ton courrier administratif pince-sans-rire, 2-3 choix à effets
+  bornés. Tous les imposés présents : `cse-election-houleuse` (effectifMin 11, actes [2, 3]),
+  `prudhommes-convocation`, `nao-ouverture` (effectifMin 50), `greve-transporteurs`,
+  `audit-cac-surprise`, `cyber-rancon-groupe` (dilemme payer/plainte),
+  `france-2030-subvention` (borné `LEGAL_FR_2026.aidesCreateur.france2030`),
+  `penurie-recrutement`, `depart-bras-droit` (DEPART_DIRECTEUR), `index-egalite-publication`
+  (seuil et pénalité référencés depuis `GROWTH_2026.seuils.s50.indexEgalite`),
+  `accident-travail`, `inspection-travail`, `demission-collective`,
+  `cse-budget-oeuvres-sociales`, `incendie-mineur`, `certification-qualite`,
+  `salon-international` + 14 de plume (délégué syndical, télétravail, rumeur de PSE, chasseur
+  de têtes, ERP, CNIL, burn-out, OPERAT, export, mécénat…). Export `EVENTS_TOUS` (I-III) —
+  le branchement turnResolver/pool acte III relève du lot d'intégration P4.
+- **Tests : +29 verts (suite complète 670/0)** — 15 complétude data (pool ≥ 30 et ≥ 100 total,
+  ids uniques inter-pools, imposés par id, actes ⊆ {2, 3} avec 3 obligatoire, 2-3 choix à
+  ≥ 1 effet, dateExacte 2026-09 toujours unique, bornes France 2030, dilemme cyber, effets
+  bien formés nouveaux types compris, les 5 nouveaux effets tous mobilisés) ; 14 moteur
+  (effectifMin 30 vs 60 explicite et dérivé de l'état, acte 3, nao-ouverture du pool réel,
+  pureté des nouveaux effets, défaut 70 et bornes du climat, GREVE appliquée/expirée/purgée
+  et bornée à 0, DEPART_DIRECTEUR ciblé et no-op, SUBVENTION, AUDIT_CAC 3 branches).
+  Typecheck et audit-legal verts ; golden intouchés.
+- **LIMITES.md** : section « Événements acte III (P4) » (seuil d'acte 3, conversion grève,
+  climat optionnel, résolution AUDIT_CAC, alertes non consommées par le turnResolver P2/P3,
+  pool acte III hors tirage tant que l'intégration n'est pas branchée).
+- Hors périmètre de ce lot (rappels) : `dialogues.ts` (≥ 30 répliques/persona — P7 avec la
+  couche IA), textes du codex (P8), covenant/OPA/Pilier 2/CBAM (actes IV-V, P5-P6).
+
+### P4 — intégration acte III dans la boucle mensuelle (lead-dev) — 2026-07-07
+
+- **Nouveau `src/engine/sim/acte.ts`** : `effectifTotal` (salariés + Σ ETP des pools) et
+  `acteCourant` (3 dès 50 OU un INVESTISSEUR au capital ; 2 dès 10 OU un dépassement micro ;
+  jalons 10/50 = constantes de design de la spec, pas des valeurs légales).
+- **`state.ts` étendu, 100 % OPTIONNEL (compat sauvegardes P2/P3)** : `capTable`, `directeurs`,
+  `candidatsDirecteursDuMois`, `politiques`, `delegationActive`, `climatSocial`, `poolsETP`
+  (service/etp/brutMoyenMensuel), `naoEnCours` (bornes + moisOuverture), `naoAnneeFaite`,
+  `participationDueN1`, `indexEgalite`, `delegueSyndical` ; compteurs `capitauxPropres`
+  (init au capital social), `masseSalarialeAnnee`, `coutsVariablesAnnee` ; décisions
+  `leveeDeFonds`, `embaucheDirecteur`, `politiques`, `delegationActive`, `propositionNAO`,
+  `embauchesETP`.
+- **turnResolver (R9)** : migration automatique salariés → pools ETP à l'entrée en acte 3
+  (heuristique poste→service, brut moyen pondéré, masse conservée) ; paie/charges des pools et
+  des directeurs via `coutEmployeur` (échéancier, donc impayés/pénalités/assignation gratuits) ;
+  seuils branchés dès l'acte 2 hors micro (formation 0,55/1 %, taxe apprentissage, OETH
+  décembre seedé 0-2 %, index égalité mars 60-99 seedé + pénalité, CAC juin sur bilan approché) ;
+  participation calculée à la bascule d'année (B/C/S/VA depuis les nouveaux compteurs), versée
+  en avril + forfait social, climat +5 si payée ; NAO (délégué syndical dès climat < 60 ou
+  `nao-ouverture`, bornes moteur, grève → CAPACITE_MULT 1 mois, inaction 3 mois → résolution
+  forcée à la borne max) ; délégation (`decisionsDepuisPolitiques` AVANT fusion des décisions
+  joueur, overrides comptés → `coutEnergieMensuel`) ; levée de fonds (stade → term sheet →
+  clamp pré-money → dilution, Σ pct = 1, acte 3 immédiat) ; tirage d'événements sur
+  `EVENTS_TOUS` avec effectif réel + acte réel (nouveau paramètre optionnel `acte` de
+  `tirerEvenements`, compat P2/P3) ; alertes d'événements (réserves CAC…) enfin remontées au
+  rapport ; vivier de directeurs régénéré chaque mois (seedé).
+- **Tests : 694 verts (+24, `tests/engine/sim/acte3.test.ts`)** — migration (masse ±1 €),
+  propriété fast-check réconciliation tréso EXACTE 24 mois acte 3, déterminisme 12 mois avec
+  décisions acte 3, participation (calcul + avril + forfait 20 %), NAO (accord/grève/inaction
+  forcée/ouverture auto), levée (Σ pct = 1, acte 3, refus hors ticket), formation 1 % dès 11
+  (et 0,55 % sous 11), OETH, index égalité (8 seeds), CAC, délégation (convergence prix,
+  override = 3 pts), directeurs (recrutement, paie, DEPART_DIRECTEUR), compat sauvegarde
+  P2 jouée 2 mois. Typecheck, audit-legal verts ; golden intouchés (T11-T12/T13/T16 tels quels).
+- **P2/P3 inchangés octet près sur les runs actes I-II** : forks RNG acte III nommés à part,
+  formule d'énergie et de capacité identiques hors pools, seuils gués sur acte ≥ 2 hors micro.
+- **LIMITES.md** : section « Intégration acte III dans la boucle mensuelle (P4) » (jalons
+  d'acte, migration sans retour, capacité uniforme des ETP, B avant IS, prime NAO hors
+  résultat approché, bilan CAC approché, OETH/index seedés, frais de levée non modélisés).
+
+### P4 — UI acte III (da-ui) — 2026-07-07
+
+- **Onglet « Direction »** (`Cockpit.tsx`) : visible dès `acteCourant(etat) ≥ 3` (moteur,
+  `sim/acte.ts`) — tablist Guichet/Direction accessible (role tab/aria-selected), colonne
+  décisions + FIN DU MOIS toujours visible. Les décisions d'acte III s'empilent dans un
+  **parapheur local** (récapitulatif affiché, annulables) et partent fusionnées dans les
+  `DecisionsMensuelles` à la clôture — l'UI ne calcule rien (R1/R2).
+- **`Organigramme.tsx`** : fondateur + 4 postes (vacant pointillés « Poste à pourvoir » /
+  occupé nom + compétence en étoiles + salaire) ; modale candidatures du mois
+  (`candidatsDirecteursDuMois`, filtrée par poste) → décision `embaucheDirecteur`.
+- **`PolitiquesDelegation.tsx`** : toggle délégation, pricing radio AGRESSIF/MARCHE/PREMIUM,
+  cible ETP en stepper, marketing % en curseur (0-20 %, aligné clamp moteur), dividendes ;
+  bandeau « Chaque décision manuelle par-dessus une politique fatigue le dirigeant. »
+- **`DialogueNAO.tsx`** : courrier du délégué syndical si `naoEnCours`, curseurs strictement
+  bornés par `naoEnCours.bornes` (moteur), délai de résolution forcée affiché, envoi via
+  `propositionNAO` (retirable du parapheur).
+- **`CapTableVue.tsx`** : barres empilées + légende (pct moteur), modale « Lever des fonds »
+  (stade via `stadePourMontant`, pré-money bornée par `bornesTermSheet`, préviz de dilution
+  via `leveeDeFonds` sur COPIE `structuredClone`) → décision `leveeDeFonds`.
+- **BandeauKPI étendu** (acte ≥ 3) : « Masse sal. / CA » (ratio de présentation des cumuls
+  moteur) et jauge climat social ; `JaugeEnergie`/`EtoilesReputation` prennent un libellé
+  paramétrable (rétro-compatibles). `Bannette` indexe `EVENTS_TOUS` (plis d'acte III rendus).
+- **Tests : 706 verts (+12, `tests/ui/acte3.test.tsx`)** — onglet absent acte 1 / présent
+  acte 3, quatre volets, KPI direction, modale candidats (filtre par poste, étoiles),
+  recrutement → `embaucheDirecteur`, curseurs NAO bornés + `propositionNAO`, bandeau
+  politiques + `politiques`/`delegationActive`, cap table rendue, pré-money bornée + préviz
+  **sans mutation d'état** (même référence), signature → `leveeDeFonds`. Typecheck,
+  audit-legal et build verts ; golden intouchés.
+- **LIMITES.md** : section « UI acte III (P4) » (parapheur local non persisté, climat par
+  défaut d'affichage 70, délai NAO dupliqué pour l'affichage, bornes/pas de curseurs design,
+  préviz sur copie, politiques par défaut).
+
+### P4 — QA finale — 2026-07-07
+
+- **Suite complète : 713 verts / 0 rouge** (58 fichiers) ; typecheck, audit-legal et build
+  verts. Aucun bug moteur détecté sur les livraisons P4 — zéro correctif `src/engine` ;
+  golden T11-T13/T16 intouchés.
+- **Critère de sortie « ACTE III JOUABLE » vérifié** : nouveau
+  `tests/integration/acte3.test.ts` (+7 tests), piloté UNIQUEMENT via
+  `useGameStore.getState()` — partie EMPIRE (atelier-laser, seed 7777) montée à l'acte III
+  (60 ETP en pools, climat social 55, investisseur à 20 %) puis 24 × finDuMois, délégation
+  active et politiques MARCHE : (a) contribution formation à taux plein décaissée chaque
+  mois ; (b) RSP calculée à la bascule 2026→2027 (exercice bénéficiaire forcé via l'état,
+  l'exercice naturel est déficitaire — RSP 165 k€, versée en avril + forfait social) ;
+  (c) NAO 2026 (climat 55 ⇒ délégué syndical) puis NAO 2027 toutes deux résolues par accord
+  au milieu des bornes, zéro grève ; (d) réconciliation tréso EXACTE et chaînée sur 24 mois ;
+  (e) zéro NaN/Infinity dans l'état final et les 24 rapports ; (f) déterminisme strict
+  (2 runs octet à octet, R6 à travers le store).
+- **R6/hygiène re-vérifiés** : zéro `Math.random`/`Date.now` dans `src/engine` + `src/data`
+  (hors commentaires d'interdiction) ; zéro TODO/FIXME/lorem/PENDING-DATA dans `src/` et
+  `scripts/`.
+- **LIMITES.md** : section « Seuils & modules sociaux (P4) — compléments QA finale » —
+  4 APPROX moteur qui n'étaient pas consolidés (plafond versement mobilité 3,2 % en dur et
+  fonction non branchée, barème OETH borne basse/haute, interpolation des honoraires CAC,
+  répartition uniforme de la participation) + périmètre du test d'intégration (matelas de
+  trésorerie de test, exercice forcé).
+- **Reporté** (déjà prévus plus loin dans la roadmap) : worker turnResolver (Comlink) et
+  `/simulate` étendu à l'acte III glissent vers P6 (ligne « worker ») / P9 (équilibrage) —
+  aucun critère de jouabilité P4 n'en dépend.
+
+## Prochaine étape : P5 (acte IV)
+
+Holding, intégration fiscale, M&A, LBO, consolidation. Rappels notés : anomalie
+d'équilibrage `marketplace-services` (P9), politique d'embauche du bot headless, worker
+Comlink + `/simulate` acte III (P6/P9), bump recharts fait en P3.

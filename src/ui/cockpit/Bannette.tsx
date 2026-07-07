@@ -3,14 +3,16 @@
 // clôture du mois (repondreEvenement remplit le buffer du store, le moteur instruit ensuite).
 // Composant pur : lookup des définitions dans les DONNÉES (src/data/events.ts), zéro calcul.
 
-import { EVENTS_ACTES_1_2 } from '../../data/events'
+import { EVENTS_TOUS } from '../../data/events'
 import type { EvenementDef } from '../../engine/events/eventEngine'
 import type { EvenementEnAttente } from '../../engine/sim/state'
 import { Carte } from '../composants/Carte'
 import { Courrier } from '../composants/Courrier'
 
+// Index complet (actes I-III) : le turnResolver tire désormais sur EVENTS_TOUS — un pli
+// d'acte III doit trouver sa définition ici comme les autres.
 const INDEX_EVENEMENTS: ReadonlyMap<string, EvenementDef> = new Map(
-  EVENTS_ACTES_1_2.map((def) => [def.id, def]),
+  EVENTS_TOUS.map((def) => [def.id, def]),
 )
 
 export interface BannetteProps {

@@ -24,6 +24,15 @@ export function libelleMoisJeu(moisCalendaire: number, annee: number, moisDeJeu:
 
 export const FORMAT_EURO = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
 
+/** Fraction (0,153) → pourcentage français (« 15,3 % »). Pure présentation d'une valeur moteur. */
+export function pourcentage(fraction: number, decimales = 1): string {
+  const nombre = (fraction * 100).toLocaleString('fr-FR', {
+    minimumFractionDigits: decimales,
+    maximumFractionDigits: decimales,
+  })
+  return `${nombre} %`
+}
+
 /** Format compact pour les axes de graphique (ex. « 12 k€ ») — affichage uniquement. */
 export const FORMAT_EURO_COMPACT = new Intl.NumberFormat('fr-FR', {
   style: 'currency',

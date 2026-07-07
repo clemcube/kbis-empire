@@ -1,8 +1,11 @@
 // Jauge d'énergie du dirigeant (0-100) — la batterie du patron. Bornage strict :
 // l'UI affiche la valeur fournie par le moteur, sans jamais la recalculer.
+// Le libellé est paramétrable : la même jauge sert au climat social (acte III).
 
 export interface JaugeEnergieProps {
   valeur: number
+  /** Libellé accessible de la jauge — « Énergie du dirigeant » par défaut. */
+  libelle?: string
   className?: string
 }
 
@@ -12,13 +15,17 @@ function teinteRemplissage(valeur: number): string {
   return 'bg-valide'
 }
 
-export function JaugeEnergie({ valeur, className = '' }: JaugeEnergieProps) {
+export function JaugeEnergie({
+  valeur,
+  libelle = 'Énergie du dirigeant',
+  className = '',
+}: JaugeEnergieProps) {
   const bornee = Math.min(100, Math.max(0, Math.round(valeur)))
   return (
     <div className={`flex items-center gap-2 ${className}`.trim()}>
       <div
         role="meter"
-        aria-label="Énergie du dirigeant"
+        aria-label={libelle}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={bornee}

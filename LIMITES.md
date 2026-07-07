@@ -259,6 +259,135 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
 - **Champ géographique** : seuls les 9 pays de `COUNTRIES_2026` existent ; les ventes B2C
   vers FR (domestiques) et hors UE (exports) sont hors champ OSS par construction.
 
+## Événements acte III (P4 — engine/events/ + data/events.ts)
+
+- **Acte 3 dérivé de l'effectif** : ≥ 50 salariés → acte 3 (seuil de design
+  `TIRAGE_EVENEMENTS.seuilEffectifActe3`, aligné sur le seuil social des 50 —
+  `GROWTH_2026.seuils.s50`). Même approximation provisoire que le seuil d'acte 2 (P2).
+- **GREVE → CAPACITE_MULT** : les jours de grève sont traduits en effet actif
+  `CAPACITE_MULT` de facteur `1 − jours/30`, borné [0, 1], pendant `moisDuree`
+  (`// APPROX` — granularité mensuelle du moteur, pas de modélisation jour par jour).
+- **Climat social optionnel** : `climatSocial` absent de l'état ⇒ défaut 70 (design) ;
+  l'intégration turnResolver (évolution mensuelle via `evolutionClimatSocial`, effets du
+  climat sur la productivité) relève du lot d'intégration P4, pas du pool d'événements.
+- **AUDIT_CAC** : résolution de design — réserves si score de légalité < 60 OU irrégularités
+  traçables > 0 (score −5 + alerte), sinon certification (score +2). Le CAC ne redresse pas :
+  les compteurs d'irrégularités restent intacts (seuls les contrôles URSSAF/fiscaux purgent).
+  Les honoraires récurrents du CAC relèvent de l'échéancier (`cacObligatoire`), pas du pool.
+- **DEPART_DIRECTEUR** : no-op silencieux si l'état ne porte pas d'organigramme
+  (`directeurs` optionnel — compatibilité sauvegardes P2/P3).
+- **Alertes d'événements** : `appliquerEffets` retourne désormais `alertes: string[]`
+  (réserves d'audit) — le turnResolver P2/P3 ne les consomme pas encore (intégration P4).
+- **Pool acte III hors tirage P2/P3** : le turnResolver tire toujours dans
+  `EVENTS_ACTES_1_2` ; le branchement de `EVENTS_TOUS` (et du paramètre `effectif` du tirage)
+  arrive avec l'intégration acte III. Conséquence assumée : au-delà de 49 salariés, l'acte
+  dérivé passe à 3 et le pool actes I-II se tarit — état inatteignable dans les runs P2/P3.
+- **France 2030** : subvention versée à la borne basse
+  `LEGAL_FR_2026.aidesCreateur.france2030.subventionMin` (`// APPROX` data — l'instruction
+  réelle des dossiers module le montant dans la fourchette).
+- ~~Pool acte III hors tirage~~ : branché par l'intégration P4 (voir section suivante) —
+  le turnResolver tire désormais dans `EVENTS_TOUS` avec l'effectif réel et l'acte réel.
+
+## Intégration acte III dans la boucle mensuelle (P4 — sim/acte.ts, turnResolver)
+
+- **Jalons d'acte 10/50** : constantes de DESIGN de la spec (`sim/acte.ts`), pas des valeurs
+  légales — volontairement alignées sur `TIRAGE_EVENEMENTS` et sur l'esprit du seuil s50.
+  L'acte 3 s'ouvre aussi dès qu'un INVESTISSEUR entre au capital, quel que soit l'effectif.
+- **Migration en pools (R9)** : à l'entrée en acte 3, les salariés individuels sont agrégés
+  en pools ETP par service (heuristique lexicale poste → service, brut moyen pondéré, masse
+  brute strictement conservée). `// APPROX` — contrats (CDD/apprenti au brut stocké) et
+  productivités individuelles sont absorbés ; il n'y a pas de chemin retour vers l'individuel.
+- **Capacité des pools** : tous les ETP (production, commercial, admin) portent la même
+  capacité unitaire (`capaciteUnitesParSalarie`) — la distinction de service est un levier de
+  délégation, pas de rendement (`// APPROX`). Les `CAPACITE_MULT` (grèves comprises) frappent
+  le fondateur et les pools, PAS les salariés individuels historiques (sémantique P2 conservée).
+- **Seuils sociaux dès l'acte 2 au régime réel** : contribution formation (0,55 %/1 %) et
+  taxe d'apprentissage (≥ 250) ne sont décaissées qu'à partir de l'acte 2 hors micro — en
+  acte 1 et en micro, elles sont éludées (design : la CFP micro vit déjà dans le micro-social).
+- **OETH** : bénéficiaires déjà employés tirés seedés dans [0, 2 %] de l'effectif chaque
+  décembre (design) — pas de politique d'emploi OETH jouable à ce stade.
+- **Index égalité** : score retiré chaque année en mars (60-99 seedé, +5 si couverture RH
+  > 0,5, plafonné 100) — pas de calcul réel des 5 indicateurs ; pénalité assise sur la masse
+  du mois annualisée (`// APPROX`), au taux plafond dès le premier score insuffisant.
+- **CAC** : total de bilan approché = trésorerie positive + stocks + créances clients TTC
+  (`// APPROX`) ; CA de référence = max(exercice clos, cumul en cours) ; honoraires en juin,
+  typés CHARGES_FIXES (déductibles du résultat approché).
+- **Participation** : B = résultat fiscal approché positif AVANT IS (`// APPROX`),
+  C = capitaux propres approchés (capital + levées + résultats accumulés, plancher 0, sans
+  dividendes ni pertes reportables), S = masse brute cumulée (pools + directeurs),
+  VA = CA facturé − coûts variables cumulés (`// APPROX`). Décaissée en avril (+ forfait
+  social au taux de l'effectif) ; la participation versée n'est PAS retraitée du résultat
+  fiscal approché ; climat +5 uniquement si l'échéance est effectivement payée.
+- **NAO** : inflation de référence 0,02 (`// APPROX` macro design) ; croissance CA annualisée
+  sur l'année en cours rapportée à l'exercice clos. Une seule NAO par année civile ; un refus
+  « poli » clôt la négociation (PV de désaccord). Sans réponse du joueur pendant 3 mois,
+  résolution FORCÉE à la borne haute (design assumé : l'inaction coûte le maximum) ; la prime
+  NAO est décaissée comptant et n'entre pas dans le résultat fiscal approché.
+- **Délégation** : un override = un champ (prix, marketing, embauches ETP) où le joueur
+  fournit une valeur différente de la décision déléguée du mois (3 pts d'énergie chacun) ;
+  les embauches déléguées vont au pool PRODUCTION au brut d'embauche de l'archétype (design).
+- **Levée de fonds** : montant net = montant brut (frais non modélisés avant l'IPO, P6) ;
+  la pré-money du joueur est clampée dans la fourchette de marché sans négociation ; les
+  capitaux propres approchés s'incrémentent du montant levé.
+- **Directeurs** : payés via `coutEmployeur` mais HORS effectif des seuils sociaux (design) ;
+  le vivier de candidats est régénéré chaque mois (les candidats non recrutés disparaissent).
+- **Événements** : le tirage reçoit l'effectif réel (pools compris, arrondi) et l'acte réel —
+  un événement `effectifMin: 50` reste donc inaccessible à une startup financée de 5 personnes
+  (acte 3 par levée), c'est voulu.
+
+## Seuils & modules sociaux (P4 — engine/social/) — compléments QA finale
+
+- **Versement mobilité** : `GROWTH_2026.seuils.s11.versementMobilite` ne porte que
+  `'PARAM_COMMUNE'` (le taux est un paramètre de partie) — le plafond du taux (3,2 %,
+  plafond francilien 2026) vit donc en dur dans `thresholds.ts`, isolé et marqué `// APPROX`.
+  La fonction `versementMobilite` n'est PAS branchée dans l'échéancier du turnResolver :
+  aucune partie ne porte de taux de commune à ce stade (à câbler quand le paramètre existera).
+- **Barème OETH** : le barème AGEFIPH réel compte trois tranches (400/500/600 SMIC horaires
+  par bénéficiaire manquant selon l'effectif 20-249 / 250-749 / ≥ 750) ; la donnée ne portant
+  qu'une fourchette, le moteur applique la borne basse sous s250 et la borne haute au-delà
+  (`// APPROX`, `calculContributionOETH`).
+- **Honoraires CAC estimés** : interpolation linéaire de DESIGN dans la fourchette
+  `honorairesAnnuels` — milieu de fourchette quand bilan et CA égalent exactement les seuils,
+  borne haute à partir du double (`// APPROX`, `cacObligatoire`) ; « dépassement » des seuils
+  apprécié en « atteint » (≥).
+- **Répartition de la participation** : `repartitionParticipation` répartit la RSP
+  uniformément (`// APPROX` — proportionnalité au salaire/temps de présence et plafond
+  individuel en fraction de PASS non modélisés) ; le turnResolver ne décaisse que la RSP
+  agrégée, la répartition individuelle est purement informative.
+- **Test « ACTE III JOUABLE »** (`tests/integration/acte3.test.ts`) : la trajectoire de
+  référence (atelier-laser, seed 7777, 60 ETP) joue avec un matelas de trésorerie de TEST
+  (30 M€) et force un exercice clos bénéficiaire via l'état si l'exercice naturel est
+  déficitaire — il valide la MÉCANIQUE de l'acte III (seuils, NAO, participation,
+  réconciliation, déterminisme), pas l'équilibrage économique (chantier P9).
+
+## UI acte III (P4 — src/ui/cockpit/ : onglet Direction, KPI, parapheur)
+
+- **Parapheur de direction (UI)** : les décisions d'acte III (embaucheDirecteur, politiques,
+  delegationActive, propositionNAO, leveeDeFonds) s'empilent dans un état LOCAL du cockpit et
+  partent fusionnées avec la clôture du mois — elles ne survivent ni à un changement d'écran
+  ni à un rechargement (design : rien n'est signé avant la clôture, R2).
+- **Climat social affiché** : `etat.climatSocial ?? 70` — le défaut 70 est celui documenté du
+  contrat d'état (`state.ts`, aligné eventEngine), constante de design d'affichage, pas légale.
+- **KPI « Masse sal. / CA »** : ratio de présentation des deux cumuls annuels du moteur
+  (`compteurs.masseSalarialeAnnee / compteurs.caFactureAnnee`) — « — (exercice vierge) » tant
+  que le CA cumulé de l'année est nul ; aucun calcul légal côté UI.
+- **Délai NAO affiché** : compte à rebours calé sur la constante de design du turnResolver
+  (3 mois d'inaction avant résolution forcée) — dupliquée côté UI pour l'affichage uniquement.
+- **Bornes de curseurs (Direction)** : NAO strictement bornée par `naoEnCours.bornes` (moteur) ;
+  pré-money bornée par `bornesTermSheet` (moteur) ; marketing 0-20 % aligné sur le clamp design
+  de `policies.ts` ; pas des curseurs (0,1 pt, 10 €, ~1 % de la fourchette de valo) = design UI.
+- **Prévisualisation de dilution** : `leveeDeFonds` (pure) appelée sur une COPIE
+  (`structuredClone`) de la cap table — l'application réelle passe par la décision
+  `leveeDeFonds` à la clôture ; le CA de référence affiché reprend le choix du turnResolver
+  (max(exercice clos, cumul en cours)), pure présentation.
+- **Politiques par défaut (affichage)** : pricing MARCHÉ, cible = effectif actuel arrondi,
+  marketing 5 % du CA, aucune distribution — pré-remplissage modifiable, envoyé seulement si
+  le joueur touche un contrôle.
+- **Compétence en étoiles** : compétence moteur 0-1 rendue sur 5 étoiles (× 5, demi-point) —
+  conversion d'affichage.
+- **Bannette** : indexe désormais `EVENTS_TOUS` (actes I-III) — un pli d'acte III trouvé dans
+  `evenementsEnAttente` se rend comme les autres.
+
 ## Périmètre
 
 - Année légale figée : 2026 (pas d'évolution des barèmes en cours de partie, sauf trajectoires

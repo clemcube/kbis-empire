@@ -4,6 +4,7 @@
 // Le pool montera à 200+ en P8 — les ids sont STABLES et ne doivent jamais être renommés.
 
 import { LEGAL_FR_2026 } from './legalFR2026'
+import { GROWTH_2026 } from './growth2026'
 import type { EvenementDef } from '../engine/events/eventEngine'
 
 // ————————————————————————————————— Paramètres de design du tirage —————————————————————————————————
@@ -12,6 +13,8 @@ import type { EvenementDef } from '../engine/events/eventEngine'
 export const TIRAGE_EVENEMENTS = {
   /** P2 — acte dérivé de l'effectif : < 10 salariés → acte 1, sinon acte 2. */
   seuilEffectifActe2: 10,
+  /** P4 — acte 3 à partir de 50 salariés (aligné sur le seuil social GROWTH_2026.seuils.s50). */
+  seuilEffectifActe3: 50,
   probaZero: 0.45,
   probaUn: 0.4,
   maxParMois: 2,
@@ -1736,3 +1739,911 @@ export const EVENTS_ACTES_1_2: EvenementDef[] = [
     ],
   },
 ]
+
+// ————————————————————————————————— Pool acte III (P4) —————————————————————————————————
+// PME de 50 à 249 salariés : instances représentatives, délégation, contrôles renforcés.
+// Les montants d'effets sont du DESIGN à l'échelle acte III (masse salariale à six chiffres) ;
+// les valeurs LÉGALES (France 2030, index égalité, honoraires CAC) restent des références.
+
+const FRANCE_2030 = LEGAL_FR_2026.aidesCreateur.france2030
+const INDEX_EGALITE = GROWTH_2026.seuils.s50.indexEgalite
+
+export const EVENTS_ACTE_3: EvenementDef[] = [
+  // ————— Instances représentatives & dialogue social —————
+  {
+    id: 'cse-election-houleuse',
+    titre: `Élections du CSE — contestation du scrutin`,
+    expediteur: `Le bureau de vote, constitué en salle de pause réaménagée`,
+    corps: `Le dépouillement des élections du comité social et économique s'est achevé à 21 h 40 dans une ambiance qualifiée de « républicaine » par les uns et de « scandaleuse » par les autres. La liste arrivée seconde conteste la sincérité du scrutin, au motif que l'urne — une boîte à ramettes recyclée — serait restée « sans surveillance pendant la pause déjeuner ». Un recours est évoqué. La boîte à ramettes, elle, n'a fait aucune déclaration.`,
+    tags: { actes: [2, 3], effectifMin: 11 },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Organiser un second tour irréprochable, huissier compris`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Second tour des élections CSE — huissier et logistique`, montant: 1800 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 6 },
+        ],
+      },
+      {
+        libelle: `Valider le résultat et laisser les recours prospérer`,
+        effets: [
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -8 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Saisir l'inspection du travail comme arbitre neutre`,
+        effets: [
+          { type: 'ENERGIE_DELTA', delta: -2 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 2 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'nao-ouverture',
+    titre: `Demande d'ouverture des négociations annuelles obligatoires`,
+    expediteur: `Le délégué syndical — courrier remis en main propre contre décharge`,
+    corps: `Madame, Monsieur, en application des articles L. 2242-1 et suivants du code du travail, je vous demande l'ouverture des négociations annuelles obligatoires portant sur les salaires effectifs, le temps de travail et le partage de la valeur ajoutée. Les organisations syndicales se présenteront avec un cahier de revendications relié, paginé et, par avance, non négociable. Dans l'attente de votre convocation, veuillez agréer l'expression de notre vigilance distinguée.`,
+    tags: { actes: [3], effectifMin: 50 },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Ouvrir la négociation avec un mandat sincère`,
+        effets: [
+          { type: 'ENERGIE_DELTA', delta: -4 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 5 },
+          { type: 'COUT_MULT', facteur: 1.03, moisDuree: 12 },
+        ],
+      },
+      {
+        libelle: `Proposer le minimum et compter les tours de table`,
+        effets: [
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -6 },
+          { type: 'COUT_MULT', facteur: 1.01, moisDuree: 12 },
+        ],
+      },
+      {
+        libelle: `Reporter sine die — « l'agenda de la direction est complet »`,
+        effets: [
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -10 },
+          { type: 'GREVE', joursParMois: 2, moisDuree: 1 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'delegue-syndical-designation',
+    titre: `Notification de désignation d'un délégué syndical`,
+    expediteur: `Union départementale — fédération de la métallurgie et activités connexes`,
+    corps: `Madame, Monsieur, conformément à l'article L. 2143-3 du code du travail, notre organisation vous notifie la désignation de son délégué syndical au sein de votre entreprise. L'intéressé, que vous connaissez, dispose désormais d'heures de délégation, d'un droit d'affichage et d'une adresse électronique en « -cgt » qu'il utilisera. Cette désignation emporte l'obligation d'engager chaque année les négociations obligatoires. Nous ne doutons pas de votre attachement au dialogue social.`,
+    tags: { actes: [3], effectifMin: 50 },
+    poids: 3,
+    unique: true,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Accueillir la désignation — bureau, panneau et café`,
+        effets: [
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 4 },
+          { type: 'ENERGIE_DELTA', delta: -1 },
+        ],
+      },
+      {
+        libelle: `Contester la désignation devant le tribunal judiciaire`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Contentieux — contestation de désignation syndicale`, montant: 5000 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -8 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'cse-budget-oeuvres-sociales',
+    titre: `Motion du CSE — budget des activités sociales et culturelles`,
+    expediteur: `Le secrétaire du CSE — motion adoptée à l'unanimité moins votre voix consultative`,
+    corps: `Le comité social et économique, réuni en séance ordinaire, a adopté une motion réclamant un budget d'activités sociales et culturelles « à la hauteur de l'entreprise que nous sommes devenus » : chèques-vacances, arbre de Noël avec sapin authentique et spectacle vivant, subvention de la section futsal. Le procès-verbal précise que la direction « a écouté avec attention », formule dont chacun mesure la portée.`,
+    tags: { actes: [3], effectifMin: 50 },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Doter généreusement le budget des œuvres sociales`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.01, moisDuree: 12 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 8 },
+        ],
+      },
+      {
+        libelle: `S'en tenir au minimum conventionnel`,
+        effets: [{ type: 'CLIMAT_SOCIAL_DELTA', delta: -3 }],
+      },
+      {
+        libelle: `Négocier : enveloppe exceptionnelle contre modération salariale`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Dotation exceptionnelle — activités sociales et culturelles`, montant: 8000 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'teletravail-accord',
+    titre: `Projet d'accord télétravail — version 9, dite « de compromis »`,
+    expediteur: `La commission de suivi du CSE, en visioconférence depuis leurs domiciles respectifs`,
+    corps: `La commission vous transmet la neuvième version du projet d'accord télétravail, les huit précédentes ayant échoué sur la question du mercredi. Les fonctions support signalent qu'à défaut d'accord, elles télétravailleront « de fait, par la force des choses et des bouchons ». L'atelier, qui ne peut pas emporter la plieuse à domicile, suit les débats avec un intérêt teinté d'ironie.`,
+    tags: { actes: [3] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Signer deux jours par semaine, confiance et indicateurs`,
+        effets: [
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 6 },
+          { type: 'CAPACITE_MULT', facteur: 0.98, moisDuree: 6 },
+        ],
+      },
+      {
+        libelle: `Refuser : « la culture d'entreprise, c'est le présentiel »`,
+        effets: [{ type: 'CLIMAT_SOCIAL_DELTA', delta: -6 }],
+      },
+      {
+        libelle: `Accorder un jour, clause de revoyure dans un an`,
+        effets: [
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 2 },
+          { type: 'ENERGIE_DELTA', delta: -1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'rumeur-plan-social',
+    titre: `Une rumeur de plan social circule dans les ateliers`,
+    expediteur: `Le groupe WhatsApp « Les collègues (officiel) », capture d'écran à l'appui`,
+    corps: `À la suite d'une réunion de direction tenue volets baissés — pour cause de soleil, mais l'histoire ne retiendra pas ce détail — une rumeur de plan social s'est propagée des ateliers à la comptabilité en quarante minutes, un record. Les curriculum vitae se mettent à jour discrètement pendant les pauses, et le délégué syndical demande « un démenti, ou une confirmation, mais quelque chose ».`,
+    tags: { actes: [3] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Réunion générale, chiffres sur table et questions ouvertes`,
+        effets: [
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 6 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `« La direction ne commente pas les rumeurs »`,
+        effets: [
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -8 },
+          { type: 'CAPACITE_MULT', facteur: 0.95, moisDuree: 2 },
+        ],
+      },
+      {
+        libelle: `Démentir par un courriel de trois lignes`,
+        effets: [{ type: 'CLIMAT_SOCIAL_DELTA', delta: -3 }],
+      },
+    ],
+  },
+  {
+    id: 'demission-collective',
+    titre: `Cinq lettres recommandées, même jour, même modèle`,
+    expediteur: `Le service courrier, qui a d'abord cru à une erreur de La Poste`,
+    corps: `Cinq démissions sont arrivées par le même relevé, rédigées sur le même modèle téléchargé, jusqu'à la coquille commune au deuxième paragraphe. L'équipe suit son chef, parti fonder une structure « plus agile, plus humaine, plus proche du terrain » — c'est-à-dire concurrente. Les intéressés exécuteront leur préavis « dans un esprit constructif », formulation dont le service RH apprécie modérément l'élasticité.`,
+    tags: { actes: [3] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Contre-proposer individuellement à ceux qui hésitent`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.03, moisDuree: 6 },
+          { type: 'CAPACITE_MULT', facteur: 0.93, moisDuree: 2 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Laisser partir et réorganiser le service`,
+        effets: [
+          { type: 'CAPACITE_MULT', facteur: 0.85, moisDuree: 3 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -5 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'depart-bras-droit',
+    titre: `Votre bras droit rejoint le concurrent`,
+    expediteur: `Votre directeur commercial — courriel envoyé un dimanche à 22 h 47`,
+    corps: `Votre directeur commercial vous annonce, « avec beaucoup d'émotion et après mûre réflexion », son départ chez votre principal concurrent, où l'attendent « de nouveaux défis » ainsi que, accessoirement, votre grille tarifaire mémorisée et son carnet d'adresses. La clause de non-concurrence figurait à l'ordre du jour d'une réunion de 2024, reportée. Le pot de départ est déjà organisé — par lui.`,
+    tags: { actes: [3] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Contre-offre à la hauteur de la trahison`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.02, moisDuree: 12 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Accepter le départ avec une élégance calculée`,
+        effets: [
+          { type: 'DEPART_DIRECTEUR', poste: 'COMMERCIAL' },
+          { type: 'DEMANDE_MULT', facteur: 0.92, moisDuree: 3 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Le laisser partir, puis saisir le tribunal de commerce`,
+        effets: [
+          { type: 'DEPART_DIRECTEUR', poste: 'COMMERCIAL' },
+          { type: 'DEPENSE', libelle: `Action en concurrence déloyale — honoraires`, montant: 6000 },
+          { type: 'DEMANDE_MULT', facteur: 0.95, moisDuree: 3 },
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'chasseur-tetes',
+    titre: `Un cabinet de chasse rôde autour de votre directeur de production`,
+    expediteur: `Cabinet de recrutement — appel « strictement confidentiel » transféré par erreur`,
+    corps: `Un cabinet de chasse de têtes a approché votre directeur de production pour « une opportunité unique dans un groupe en hypercroissance ». Vous l'apprenez parce que l'assistante du cabinet, victime de la saisie semi-automatique, vous a adressé le compte rendu d'entretien. L'intéressé y est décrit comme « ouvert à la discussion », ce qui, en langage de chasseur, signifie qu'il a déjà repassé sa chemise.`,
+    tags: { actes: [3] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Revaloriser son package sans attendre qu'il demande`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.015, moisDuree: 12 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Parier sur sa loyauté et n'en rien dire`,
+        effets: [
+          { type: 'DEPART_DIRECTEUR', poste: 'PRODUCTION' },
+          { type: 'CAPACITE_MULT', facteur: 0.93, moisDuree: 2 },
+        ],
+      },
+      {
+        libelle: `Le promouvoir au comité de direction, avec le titre`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Promotion au comité de direction — accompagnement`, montant: 3000 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 3 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'penurie-recrutement',
+    titre: `Huit postes ouverts, zéro candidature exploitable`,
+    expediteur: `Service recrutement — point mensuel des postes non pourvus`,
+    corps: `Le point mensuel du recrutement tient en une ligne : huit postes ouverts depuis quatre mois, onze candidatures, dont trois pour un poste qui n'existe pas et une rédigée par une intelligence artificielle qui postule, semble-t-il, partout. Les concurrents surenchérissent sur les salaires d'embauche, et l'intérim répond « on vous rappelle », au futur de moins en moins proche.`,
+    tags: { actes: [3] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Relever les salaires d'embauche — et donc, bientôt, les autres`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.04, moisDuree: 6 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Recourir massivement à l'intérim, au coefficient du moment`,
+        effets: [{ type: 'COUT_MULT', facteur: 1.06, moisDuree: 3 }],
+      },
+      {
+        libelle: `Laisser les postes vacants et lisser la charge`,
+        effets: [
+          { type: 'CAPACITE_MULT', facteur: 0.9, moisDuree: 3 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -4 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'job-dating-france-travail',
+    titre: `Proposition de partenariat — job dating et préparation à l'emploi`,
+    expediteur: `France Travail — agence de votre bassin d'emploi`,
+    corps: `Madame, Monsieur, votre agence France Travail vous propose d'organiser conjointement un « job dating » sectoriel, assorti d'une préparation opérationnelle à l'emploi financée pour les candidats retenus. Le dispositif a fait ses preuves ailleurs, les statistiques sont jointes en annexe, et la salle polyvalente est déjà réservée — il ne manque que votre réponse. France Travail vous remercie de votre coopération.`,
+    tags: { actes: [3] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Participer et former les recrues via le dispositif financé`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Job dating et parcours d'intégration`, montant: 2500 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+          { type: 'CAPACITE_MULT', facteur: 1.06, moisDuree: 4 },
+        ],
+      },
+      {
+        libelle: `Envoyer une plaquette et des regrets sincères`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: 1 }],
+      },
+    ],
+  },
+  // ————— Conflits, contrôles & justice —————
+  {
+    id: 'prudhommes-convocation',
+    titre: `Convocation devant le conseil de prud'hommes`,
+    expediteur: `Conseil de prud'hommes — greffe, section encadrement`,
+    corps: `Madame, Monsieur, vous êtes convoqué devant le bureau de conciliation et d'orientation à la suite de la requête d'un ancien salarié, lequel conteste son licenciement et sollicite diverses indemnités dont le total, additionné par ses soins, excède sensiblement vos provisions. Votre présence ou celle de votre représentant est requise. Le greffe vous remercie de bien vouloir vous munir du contrat de travail, des avenants, et de votre sérénité.`,
+    tags: { actes: [3] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Négocier une transaction avant l'audience`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Transaction prud'homale — indemnité et honoraires`, montant: 12_000 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Plaider — le dossier est solide, l'avocat confiant`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Défense prud'homale — honoraires d'avocat`, montant: 4000 },
+          { type: 'ENERGIE_DELTA', delta: -6 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'inspection-travail',
+    titre: `Contrôle de l'inspection du travail`,
+    expediteur: `DREETS — inspection du travail, section compétente pour votre établissement`,
+    corps: `Madame, Monsieur, l'inspectrice du travail territorialement compétente se présentera dans votre établissement afin de vérifier l'application de la législation du travail : registres, durée du travail, affichages obligatoires et document unique d'évaluation des risques professionnels. En application de l'article L. 8113-1 du code du travail, elle n'a pas à annoncer son passage ; le présent courrier est donc une courtoisie, dont il conviendra de ne pas tirer de conclusions générales. L'inspection du travail vous remercie de votre coopération.`,
+    tags: { actes: [3] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Tout présenter, y compris le DUERP à jour de ce matin`,
+        effets: [
+          { type: 'ENERGIE_DELTA', delta: -3 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Expliquer que le DUERP est « en cours d'actualisation depuis 2023 »`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -5 },
+          { type: 'DEPENSE', libelle: `Mise en demeure — régularisations sociales`, montant: 3500 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'audit-cac-surprise',
+    titre: `Contrôle inopiné du commissaire aux comptes`,
+    expediteur: `Cabinet Steinmetz & Associés — commissariat aux comptes`,
+    corps: `Madame, Monsieur, dans le cadre de notre mission légale de certification et conformément à nos normes d'exercice professionnel, nous procéderons à un contrôle inopiné portant sur la trésorerie, les procédures d'encaissement et le respect des délais de règlement. Le caractère inopiné dudit contrôle nous conduit, par définition, à ne pas vous en communiquer la date — le présent courrier vaut information de principe. Nous vous remercions de votre coopération, dont nous n'attendons pas moins.`,
+    tags: { actes: [3] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Ouvrir les livres — tous les livres`,
+        effets: [
+          { type: 'AUDIT_CAC' },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Demander 48 heures « pour préparer la salle de réunion »`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -2 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+          { type: 'AUDIT_CAC' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'cnil-controle',
+    titre: `Mission de contrôle de la CNIL`,
+    expediteur: `Commission nationale de l'informatique et des libertés — service des contrôles`,
+    corps: `Madame, Monsieur, une délégation de la Commission procédera à un contrôle sur place portant sur la vidéosurveillance de vos ateliers ainsi que sur votre fichier de prospection, dont l'ampleur — signalée par trois plaintes concordantes — suggère une conception extensive de la notion de « client potentiel ». Vous voudrez bien tenir à disposition le registre des traitements, s'il existe, et la preuve du consentement des personnes concernées, si elle existe aussi.`,
+    tags: { actes: [3] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Coopérer pleinement et désigner un délégué à la protection des données`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Mise en conformité RGPD — DPO externalisé`, montant: 6000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Débrancher discrètement trois caméras avant la visite`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -6 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'index-egalite-publication',
+    titre: `Index de l'égalité professionnelle — rappel avant publication`,
+    expediteur: `DREETS — pôle politique du travail`,
+    corps: `Madame, Monsieur, nous vous rappelons votre obligation de calculer et publier, avant le 1er mars, l'index de l'égalité professionnelle entre les femmes et les hommes. Il ressort de votre déclaration provisoire un score inférieur au minimum de ${INDEX_EGALITE.scoreMin} points, situation qui, si elle persistait, exposerait votre entreprise à une pénalité pouvant atteindre ${INDEX_EGALITE.penaliteMaxPctMasseSalariale * 100} % de la masse salariale. La DREETS vous remercie de votre coopération.`,
+    tags: { actes: [3], effectifMin: 50 },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Corriger les écarts avant publication — enveloppe de rattrapage`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Enveloppe de rattrapage salarial — index égalité`, montant: 15_000 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 6 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+        ],
+      },
+      {
+        libelle: `Publier tel quel, avec un « plan d'action ambitieux » en PDF`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: -0.2 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -4 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  // ————— Sinistres, sécurité & production —————
+  {
+    id: 'accident-travail',
+    titre: `Accident du travail — chute depuis la mezzanine de stockage`,
+    expediteur: `Registre des accidents du travail — déclaration n° 2026-114`,
+    corps: `Un salarié a chuté de la mezzanine de stockage en voulant attraper « le carton du fond », lequel n'était pas censé se trouver là, pas plus que le salarié d'ailleurs. L'arrêt de travail est de six semaines, le CSE a déclenché une enquête conjointe, et la CARSAT s'est annoncée par un courrier dont la cordialité n'augure rien. Le carton du fond, récupéré, contenait des guirlandes.`,
+    tags: { actes: [3] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Plan de prévention complet et consignation de la zone`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Plan de prévention — garde-corps et formation`, montant: 9000 },
+          { type: 'CAPACITE_MULT', facteur: 0.92, moisDuree: 2 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 5 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Rouvrir la zone après une rustine et un mot de rappel`,
+        effets: [
+          { type: 'CAPACITE_MULT', facteur: 0.97, moisDuree: 1 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -6 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -4 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'incendie-mineur',
+    titre: `Rapport d'intervention — départ de feu dans le local d'archives`,
+    expediteur: `Service départemental d'incendie et de secours — centre de secours principal`,
+    corps: `Les sapeurs-pompiers sont intervenus à 6 h 12 pour un départ de feu dans votre local d'archives, maîtrisé avant propagation grâce au déclenchement de l'extinction automatique. Les dégâts sont limités : les exercices 2019 et 2020 sont désormais « partiellement solubles », et l'odeur devrait se dissiper « avec le temps ». Le rapport note que la porte coupe-feu était maintenue ouverte par un exemplaire du code du travail, usage que le SDIS déconseille.`,
+    tags: { actes: [3] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Remise aux normes complète et déclaration à l'assurance`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Remise aux normes incendie — local d'archives`, montant: 12_000 },
+          { type: 'TRESO_DELTA', montant: 8000 },
+          { type: 'CAPACITE_MULT', facteur: 0.95, moisDuree: 1 },
+        ],
+      },
+      {
+        libelle: `Repeindre, aérer, et reporter la mise aux normes`,
+        effets: [
+          { type: 'CAPACITE_MULT', facteur: 0.97, moisDuree: 1 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -4 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'greve-transporteurs',
+    titre: `Mouvement national des transports — préavis reconductible`,
+    expediteur: `Préfecture — cellule interministérielle de suivi des mouvements sociaux`,
+    corps: `Madame, Monsieur, un préavis de grève reconductible a été déposé dans le secteur des transports routiers et collectifs à compter de lundi. Les plateformes logistiques de votre bassin seront filtrées, les lignes de bus « adaptées » — l'adaptation consistant, pour l'essentiel, en leur suppression. Il vous appartient d'anticiper les conséquences sur vos approvisionnements et les déplacements de vos salariés. La préfecture vous remercie de votre compréhension, dont elle ne doute pas.`,
+    tags: { actes: [3] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Organiser covoiturage, horaires décalés et stocks tampons`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Plan de continuité — covoiturage et stocks tampons`, montant: 1500 },
+          { type: 'GREVE', joursParMois: 3, moisDuree: 1 },
+        ],
+      },
+      {
+        libelle: `Attendre la fin du mouvement en consultant les prévisions`,
+        effets: [
+          { type: 'GREVE', joursParMois: 6, moisDuree: 1 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'cyber-rancon-groupe',
+    titre: `Votre ERP est chiffré — la production tourne sur papier`,
+    expediteur: `Cellule de crise informatique — réunie à 3 h 47 du matin`,
+    corps: `Un rançongiciel a chiffré l'ERP, la GPAO et, par acquit de conscience, le serveur d'impression. La production tourne sur papier « comme en 1998 », selon le doyen de l'atelier, seul à s'en souvenir. Les attaquants réclament 45 000 € en cryptomonnaie et proposent, littérature commerciale à l'appui, un « service client réactif 24/7 ». Votre assureur cyber rappelle l'existence d'une franchise, l'ANSSI celle d'une obligation de signalement.`,
+    tags: { actes: [3] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Porter plainte, signaler à l'ANSSI et restaurer les sauvegardes`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Réponse à incident — prestataire et restauration`, montant: 18_000 },
+          { type: 'CAPACITE_MULT', facteur: 0.75, moisDuree: 2 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Payer la rançon, discrètement, et n'en parler à personne`,
+        effets: [
+          { type: 'TRESO_DELTA', montant: -45_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -8 },
+          { type: 'CAPACITE_MULT', facteur: 0.9, moisDuree: 1 },
+          { type: 'REPUTATION_DELTA', delta: -0.2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'erp-migration',
+    titre: `Migration ERP — avenant n° 7 au forfait « clés en main »`,
+    expediteur: `Votre intégrateur ERP — direction de la relation client, service des avenants`,
+    corps: `Votre intégrateur vous transmet l'avenant n° 7 au projet de migration, initialement vendu « clés en main, quatre mois, périmètre fermé ». Dix-huit mois plus tard, la paie de mars est sortie deux fois, l'inventaire affiche des quantités négatives que le prestataire qualifie de « conceptuellement intéressantes », et le mot « recette » a perdu toute connotation culinaire. L'avenant couvre « la stabilisation », notion dont la définition figure à l'avenant n° 8.`,
+    tags: { actes: [3] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Payer l'avenant et exiger un directeur de projet senior`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Avenant n° 7 — stabilisation ERP`, montant: 15_000 },
+          { type: 'CAPACITE_MULT', facteur: 0.95, moisDuree: 2 },
+        ],
+      },
+      {
+        libelle: `Geler le projet et revenir aux tableurs, provisoirement pour toujours`,
+        effets: [
+          { type: 'CAPACITE_MULT', facteur: 0.9, moisDuree: 3 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'burnout-encadrement',
+    titre: `Alerte du médecin du travail — épuisement de l'encadrement intermédiaire`,
+    expediteur: `Service de prévention et de santé au travail — le médecin du travail`,
+    corps: `Madame, Monsieur, à la suite de l'arrêt longue durée de votre chef d'atelier, je vous alerte, au titre de l'article L. 4624-9 du code du travail, sur la charge pesant sur l'encadrement intermédiaire de votre entreprise : les visites font apparaître des amplitudes horaires « remarquables », au sens où on les remarque. Je vous invite à en tirer les conséquences organisationnelles. Le présent courrier est versé au dossier médical en santé au travail.`,
+    tags: { actes: [3] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Recruter un adjoint et alléger les plannings`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.02, moisDuree: 6 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 5 },
+        ],
+      },
+      {
+        libelle: `Répartir la charge « temporairement » sur les volontaires désignés`,
+        effets: [
+          { type: 'CAPACITE_MULT', facteur: 0.94, moisDuree: 2 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -5 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'decret-tertiaire-audit',
+    titre: `Relance automatique n° 3 — déclaration des consommations énergétiques`,
+    expediteur: `ADEME — plateforme OPERAT, courriel généré automatiquement`,
+    corps: `Madame, Monsieur, sauf erreur de notre part, votre établissement n'a pas déclaré ses consommations énergétiques sur la plateforme OPERAT au titre du dispositif éco-énergie tertiaire. Il s'agit de la troisième relance ; la première évoquait un oubli, la deuxième une négligence, celle-ci s'abstient de qualifier. Nous vous rappelons que l'absence de déclaration expose votre entreprise à la publication de son nom sur un site étatique dédié, selon le principe éprouvé du « name and shame ». L'ADEME vous remercie de votre coopération.`,
+    tags: { actes: [3] },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Missionner un bureau d'études et déclarer dans le mois`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Audit énergétique et déclaration OPERAT`, montant: 8000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Classer la relance avec les deux précédentes`,
+        effets: [{ type: 'SCORE_LEGALITE_DELTA', delta: -3 }],
+      },
+    ],
+  },
+  // ————— Croissance, subventions & rayonnement —————
+  {
+    id: 'france-2030-subvention',
+    titre: `Notification d'attribution — appel à projets France 2030`,
+    expediteur: `Secrétariat général pour l'investissement — programme France 2030`,
+    corps: `Madame, Monsieur, nous avons le plaisir de vous notifier que votre dossier « industrialisation et souveraineté productive » a été retenu au titre du programme France 2030. La convention jointe prévoit le versement d'une subvention de ${FRANCE_2030.subventionMin.toLocaleString('fr-FR')} €, subordonné à l'atteinte de jalons semestriels, à la production de rapports d'avancement et à la conservation de l'ensemble des pièces pendant dix ans. Le Secrétariat général pour l'investissement vous adresse ses félicitations républicaines.`,
+    tags: { actes: [3] },
+    poids: 3,
+    unique: true,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Signer la convention et tenir les jalons`,
+        effets: [
+          { type: 'SUBVENTION', libelle: `Subvention France 2030 — premier versement`, montant: FRANCE_2030.subventionMin },
+          { type: 'DEPENSE', libelle: `Reporting France 2030 — assistance au suivi des jalons`, montant: 3000 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Renoncer — dix ans d'archivage, c'est une carrière`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: 2 }],
+      },
+    ],
+  },
+  {
+    id: 'certification-qualite',
+    titre: `Vos grands comptes exigent la certification ISO 9001`,
+    expediteur: `Direction des achats de votre premier client — courrier type « fournisseurs stratégiques »`,
+    corps: `Votre principal donneur d'ordre vous informe que le référencement 2027 de ses « fournisseurs stratégiques » sera conditionné à la certification ISO 9001, la lettre précisant qu'« aucune dérogation ne sera accordée, sauf dérogation ». L'organisme certificateur consulté propose un audit initial, un audit de suivi, un audit de renouvellement, et laisse entrevoir un horizon entièrement composé d'audits.`,
+    tags: { actes: [3] },
+    poids: 4,
+    unique: true,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Lancer la démarche complète de certification`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Certification ISO 9001 — conseil et audit initial`, montant: 22_000 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+          { type: 'DEMANDE_MULT', facteur: 1.12, moisDuree: 6 },
+          { type: 'REPUTATION_DELTA', delta: 0.3 },
+        ],
+      },
+      {
+        libelle: `Répondre « nos processus sont aux standards ISO », sans certificat`,
+        effets: [{ type: 'DEMANDE_MULT', facteur: 0.95, moisDuree: 3 }],
+      },
+    ],
+  },
+  {
+    id: 'salon-international',
+    titre: `Invitation — pavillon national au salon international de Munich`,
+    expediteur: `Business France — département filières industrielles`,
+    corps: `Madame, Monsieur, Business France vous propose un emplacement sur le pavillon national du prochain salon international de votre filière, à Munich. Le stand est partiellement subventionné, l'interprète est mutualisé, et le règlement précise que « le café servi sur le pavillon France sera du café » — mention née, semble-t-il, d'un précédent. Les exposants de l'édition précédente déclarent un carnet de commandes « transformé », sans préciser dans quoi.`,
+    tags: { actes: [3] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Réserver le stand complet, équipe commerciale au grand complet`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Salon international de Munich — stand et déplacement`, montant: 18_000 },
+          { type: 'DEMANDE_MULT', facteur: 1.15, moisDuree: 4 },
+          { type: 'ENERGIE_DELTA', delta: -6 },
+        ],
+      },
+      {
+        libelle: `Envoyer le directeur commercial seul, avec des plaquettes`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Salon de Munich — participation légère`, montant: 4000 },
+          { type: 'DEMANDE_MULT', facteur: 1.05, moisDuree: 2 },
+        ],
+      },
+      {
+        libelle: `Décliner poliment, Munich attendra`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: 1 }],
+      },
+    ],
+  },
+  {
+    id: 'contrat-cadre-export',
+    titre: `Proposition de contrat-cadre — donneur d'ordre européen`,
+    expediteur: `Service achats groupe — direction des approvisionnements, Rotterdam`,
+    corps: `Un donneur d'ordre européen vous propose un contrat-cadre de trois ans portant sur des volumes équivalents au double de votre production actuelle pour sa gamme. Le paiement s'effectue à soixante jours fin de mois, les pénalités logistiques figurent à l'annexe 12, et la clause de révision des prix à l'annexe 14, laquelle renvoie à l'annexe 12. Le service achats se déclare « impatient de construire ce partenariat », l'impatience étant, comme les pénalités, contractuelle.`,
+    tags: { actes: [3] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Signer — l'usine suivra, elle a toujours suivi`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 1.2, moisDuree: 6 },
+          { type: 'CLIENT_RETARD', ratioFactures: 0.4, joursRetard: 60 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Négocier des volumes progressifs sur dix-huit mois`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 1.1, moisDuree: 6 },
+          { type: 'CLIENT_RETARD', ratioFactures: 0.2, joursRetard: 30 },
+        ],
+      },
+      {
+        libelle: `Refuser : un client à 40 % du CA n'est plus un client, c'est un employeur`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: 1 }],
+      },
+    ],
+  },
+  {
+    id: 'classement-employeurs',
+    titre: `Palmarès régional des employeurs — votre entreprise pressentie`,
+    expediteur: `Magazine économique régional — rédaction en chef, dossiers spéciaux`,
+    corps: `La rédaction prépare son palmarès annuel des « employeurs où il fait bon travailler » et votre entreprise figure dans la présélection, sur la foi d'avis en ligne dont l'authenticité a été « vérifiée dans la mesure du possible ». Le dossier suppose une visite de la rédaction, des témoignages de salariés choisis par eux et non par vous — la nuance est soulignée deux fois — et une photographie du dirigeant « dans un cadre naturel », c'est-à-dire l'atelier.`,
+    tags: { actes: [3] },
+    poids: 3,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Jouer le jeu, portes ouvertes et témoignages libres`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: 0.3 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 4 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+      {
+        libelle: `Décliner — la discrétion est une stratégie`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: 1 }],
+      },
+    ],
+  },
+  {
+    id: 'mecenat-local',
+    titre: `Appel au mécénat — rénovation du gymnase municipal`,
+    expediteur: `La commune — cabinet du maire, mission mécénat et partenariats`,
+    corps: `Madame, Monsieur, dans le cadre de la rénovation du gymnase municipal, la commune sollicite les fleurons économiques du territoire, au premier rang desquels votre entreprise, dont le rayonnement n'a d'égal que — le paragraphe continue ainsi quelque temps. En contrepartie, votre nom figurera sur une plaque apposée à proximité du panier de basket, emplacement décrit comme « très exposé », notamment aux ballons.`,
+    tags: { actes: [3] },
+    poids: 3,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Devenir mécène principal, plaque dorée comprise`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Mécénat — rénovation du gymnase municipal`, montant: 10_000 },
+          { type: 'REPUTATION_DELTA', delta: 0.3 },
+        ],
+      },
+      {
+        libelle: `Faire un don modeste et anonyme`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Don — rénovation du gymnase municipal`, montant: 2000 },
+          { type: 'ENERGIE_DELTA', delta: 1 },
+        ],
+      },
+      {
+        libelle: `Invoquer la conjoncture, avec regrets appuyés`,
+        effets: [{ type: 'REPUTATION_DELTA', delta: -0.1 }],
+      },
+    ],
+  },
+  {
+    id: 'seminaire-cohesion',
+    titre: `Proposition de séminaire de cohésion — slide 47 sur 63`,
+    expediteur: `Votre direction des ressources humaines — présentation intitulée « Vision & Alignement »`,
+    corps: `Votre DRH propose un séminaire de cohésion combinant accrobranche, atelier fresque participative et « moment d'intelligence collective en mode bocal ». Le devis distingue trois formules, dont la première s'intitule « Essentielle » — ce qui en dit long sur les deux autres. Le CSE soutient l'initiative, l'encadrement la redoute, et la fresque participative n'a encore blessé personne, statistiquement.`,
+    tags: { actes: [3] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Trois jours, formule « Signature », familles conviées le samedi`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Séminaire de cohésion — formule complète`, montant: 25_000 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 8 },
+          { type: 'ENERGIE_DELTA', delta: 3 },
+        ],
+      },
+      {
+        libelle: `Une journée, sans la soirée open bar`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Séminaire de cohésion — formule Essentielle`, montant: 7000 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 3 },
+        ],
+      },
+      {
+        libelle: `Un courriel de remerciements chaleureux à toutes les équipes`,
+        effets: [{ type: 'CLIMAT_SOCIAL_DELTA', delta: -2 }],
+      },
+    ],
+  },
+  {
+    id: 'anniversaire-entreprise',
+    titre: `Les vingt ans de l'entreprise approchent`,
+    expediteur: `Le comité d'organisation officieux des vingt ans, déjà constitué sans vous`,
+    corps: `L'entreprise fêtera ses vingt ans cette année. Les anciens veulent une fête avec les familles, le CSE suggère « un geste fort sur le pouvoir d'achat », et votre banquier, consulté par erreur, propose un simple courriel. Un comité d'organisation officieux s'est constitué ; il dispose d'un rétroplanning, d'un groupe de discussion et d'une maquette de banderole, toutes choses qu'il vous présentera « pour validation », le mot étant entendu au sens décoratif.`,
+    tags: { actes: [3] },
+    poids: 3,
+    unique: true,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Grande fête — familles, anciens et discours ému`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Fête des vingt ans de l'entreprise`, montant: 18_000 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 10 },
+          { type: 'REPUTATION_DELTA', delta: 0.2 },
+        ],
+      },
+      {
+        libelle: `Prime exceptionnelle plutôt qu'une fête`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Prime exceptionnelle des vingt ans`, montant: 30_000 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 7 },
+        ],
+      },
+      {
+        libelle: `Un gâteau, un discours, et retour aux ateliers`,
+        effets: [
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -3 },
+          { type: 'ENERGIE_DELTA', delta: 1 },
+        ],
+      },
+    ],
+  },
+]
+
+/** Pool complet (actes I-III) — les filtres de tags font le tri au tirage. */
+export const EVENTS_TOUS: EvenementDef[] = [...EVENTS_ACTES_1_2, ...EVENTS_ACTE_3]

@@ -1,13 +1,16 @@
-// P2 — Résolution d'un tour mensuel (actes I-II) : la boucle qui assemble décisions, marché,
+// P2/P4 — Résolution d'un tour mensuel (actes I-III) : la boucle qui assemble décisions, marché,
 // échéancier fiscal aux vraies dates, encaissements, événements et clôture comptable.
 // Moteur PUR (R5) : l'état d'entrée n'est JAMAIS muté (clone de travail), zéro Math.random /
 // Date.now — tous les flux aléatoires dérivent de (seed, mois, domaine) via des forks nommés (R6).
 // Contrat de réconciliation : tresoFin = tresoDebut + Σ encaissements − Σ décaissements, EXACT :
 // chaque mouvement de trésorerie du tour produit exactement une ligne du rapport.
+// Acte III (R9) : dès l'entrée en acte 3, les salariés individuels sont agrégés en pools d'ETP
+// par service — paie, charges et seuils sociaux se calculent sur les pools et l'organigramme.
 
 import { LEGAL_FR_2026 } from '../../data/legalFR2026'
+import { GROWTH_2026 } from '../../data/growth2026'
 import { ARCHETYPES, DIFFICULTES, SIM_DESIGN } from '../../data/archetypes'
-import { EVENTS_ACTES_1_2 } from '../../data/events'
+import { EVENTS_TOUS } from '../../data/events'
 import { createRng } from '../rng'
 import { facteurSaisonnier, evoluerMacroCycle } from '../market/seasonality'
 import { calculerDemande } from '../market/demand'
@@ -24,6 +27,26 @@ import {
 import { areMaintien } from '../social/are'
 import { calcIS } from '../fiscal/is'
 import { evalFranchiseTVA } from '../fiscal/vat'
+import { coutEmployeur } from '../fiscal/salaryCost'
+import {
+  cacObligatoire,
+  calculContributionOETH,
+  obligationsPourEffectif,
+  penaliteIndexEgalite,
+  seuilEffectif,
+} from '../social/thresholds'
+import { calculParticipation, tauxForfaitSocial } from '../social/participation'
+import { bornesNAO, resoudreNAO } from '../social/nao'
+import { POSTES_DIRECTEURS, candidatsDirecteurs, couvertureDelegation } from '../org/orgchart'
+import { decisionsDepuisPolitiques } from '../org/policies'
+import { coutEnergieMensuel, facteurCapacite } from '../org/founderEnergy'
+import {
+  bornesTermSheet,
+  capTableInitiale,
+  leveeDeFonds,
+  stadePourMontant,
+} from '../finance/equity'
+import { acteCourant, effectifTotal } from './acte'
 import type { CategorieFranchiseTVA } from '../types'
 import type {
   DecisionsMensuelles,
@@ -31,9 +54,11 @@ import type {
   EtatPartie,
   Facture,
   LigneFlux,
+  PoolETP,
   RapportMensuel,
   ResultatTour,
   Salarie,
+  ServicePool,
   TypeEcheance,
 } from './state'
 
@@ -46,9 +71,10 @@ const MOIS_PAR_AN = 12
 const PLAFOND_CARNET_MOIS_CAPACITE = 3
 /** Relancer ses clients divise par 2 la probabilité de retard de paiement du mois (design). */
 const FACTEUR_RELANCE_PROBA_RETARD = 0.5
-/** Récupération d'énergie mensuelle du fondateur, érodée par la charge managériale. */
+/** Récupération d'énergie mensuelle du fondateur — la charge managériale (coutEnergieMensuel,
+ * engine/org/founderEnergy) l'érode : 0,5 pt/salarié sans délégation (formule P2 inchangée),
+ * 0,15 pt/ETP + 3 pts par override avec délégation. */
 const ENERGIE_RECUP_MENSUELLE = 5
-const ENERGIE_COUT_PAR_SALARIE = 0.5
 /** Pénalité de légalité par échéance impayée (design pédagogique). */
 const PENALITE_LEGALITE_IMPAYE = 2
 /** Seuil d'alerte pédagogique d'approche de la franchise TVA (80 % du seuil de base). */
@@ -69,8 +95,92 @@ const TYPES_CHARGES_RESULTAT: readonly TypeEcheance[] = [
   'PENALITE',
 ]
 
+// ————————————————————————— Constantes de DESIGN acte III (P4) —————————————————————————
+
+/** Climat social par défaut quand l'état ne le porte pas (aligné sur eventEngine). */
+const CLIMAT_SOCIAL_DEFAUT = 70
+/** Sous ce climat, un délégué syndical est désigné dans l'entreprise (design). */
+const SEUIL_CLIMAT_DELEGUE_SYNDICAL = 60
+/** Mois de naoEnCours sans réponse du joueur avant résolution FORCÉE à la borne haute —
+ * design assumé : l'inaction face aux syndicats coûte le maximum de la fourchette. */
+const NAO_MOIS_INACTION_MAX = 3
+// APPROX — inflation annuelle de référence des NAO : macro de design (pas une donnée légale),
+// le cycle macro du jeu ne produit pas d'indice des prix.
+const INFLATION_ANNUELLE_DESIGN = 0.02
+/** Climat social gagné quand la participation est effectivement versée (design, spec P4). */
+const CLIMAT_BONUS_PARTICIPATION = 5
+/** Part maximale de l'effectif tirée (seedée) comme bénéficiaires OETH déjà employés (design). */
+const OETH_PART_BENEFICIAIRES_MAX = 0.02
+/** Index égalité retiré chaque année dans [min, max] (design), +bonus si la couverture RH
+ * de l'organigramme dépasse le seuil, plafonné à 100. */
+const INDEX_EGALITE_TIRAGE_MIN = 60
+const INDEX_EGALITE_TIRAGE_MAX = 99
+const INDEX_EGALITE_BONUS_RH = 5
+const INDEX_EGALITE_SEUIL_COUVERTURE_RH = 0.5
+/** Mois calendaires des jalons annuels de l'acte III (conventions de jeu, pas des dates légales). */
+const MOIS_PENALITE_INDEX_EGALITE = 3
+const MOIS_VERSEMENT_PARTICIPATION = 4
+const MOIS_HONORAIRES_CAC = 6
+const MOIS_CONTRIBUTION_OETH = 12
+/** Jours d'échéance des flux acte III (conventions de jeu, alignées sur cashflow.ts). */
+const JOUR_CHARGES_SOCIALES = 5
+const JOUR_JALON_ANNUEL = 15
+const JOUR_PENALITE_INDEX = 25
+const JOUR_PAIE = 28
+/** Service d'affectation des embauches déléguées (design : la production porte la capacité). */
+const SERVICE_EMBAUCHE_DELEGUEE: ServicePool = 'PRODUCTION'
+/** Libellé pivot du versement de la participation (climat +5 seulement si l'échéance est payée). */
+const LIBELLE_PARTICIPATION = 'Participation aux résultats (exercice précédent)'
+
 function clamp(valeur: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, valeur))
+}
+
+// ————————————————————————— Helpers acte III (R9 — pools, masse, organigramme) —————————————————————————
+
+/** Heuristique de migration poste → service (R9) : libellés libres des postes P2. */
+function serviceDepuisPoste(poste: string): ServicePool {
+  const p = poste.toLowerCase()
+  if (/commerc|vente|vendeur|market|client|sales/.test(p)) return 'COMMERCIAL'
+  if (/admin|compta|financ|\brh\b|ressources|paie|assistant|gestion|secr/.test(p)) return 'ADMIN'
+  return 'PRODUCTION'
+}
+
+/**
+ * Ajoute (ou retire, etp < 0) des ETP à un pool — brut moyen pondéré à l'embauche,
+ * inchangé à la réduction. Mutation volontaire : opère sur le clone de travail du tour.
+ */
+function ajusterPool(pools: PoolETP[], service: ServicePool, etp: number, brutMensuel: number): void {
+  const pool = pools.find((p) => p.service === service)
+  if (pool === undefined) {
+    if (etp > 0) pools.push({ service, etp, brutMoyenMensuel: brutMensuel })
+    return
+  }
+  if (etp > 0) {
+    pool.brutMoyenMensuel =
+      (pool.etp * pool.brutMoyenMensuel + etp * brutMensuel) / (pool.etp + etp)
+    pool.etp += etp
+  } else {
+    pool.etp = Math.max(0, pool.etp + etp)
+  }
+}
+
+/** Pools garantis présents sur le clone de travail (créés vides au premier besoin). */
+function poolsAssures(e: EtatPartie): PoolETP[] {
+  if (e.poolsETP === undefined) e.poolsETP = []
+  return e.poolsETP
+}
+
+/**
+ * Masse salariale brute mensuelle : salariés individuels + pools ETP + directeurs.
+ * APPROX — les apprentis sont comptés au brut stocké (le détail de leur rémunération
+ * réglementaire est agrégé à l'échelle de l'acte III, R9).
+ */
+function masseSalarialeBruteMensuelle(e: EtatPartie): number {
+  const individus = e.salaries.reduce((somme, s) => somme + s.brutMensuel, 0)
+  const pools = (e.poolsETP ?? []).reduce((somme, p) => somme + p.etp * p.brutMoyenMensuel, 0)
+  const directeurs = (e.directeurs ?? []).reduce((somme, d) => somme + d.brutMensuel, 0)
+  return individus + pools + directeurs
 }
 
 function categorieFranchise(etat: EtatPartie): CategorieFranchiseTVA {
@@ -192,7 +302,91 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     }
   }
 
+  // ————— 0. AGRÉGATION D'ÉCHELLE (R9) : entrée en acte III → salariés agrégés en pools ETP —————
+  // APPROX — contrats (CDD/apprenti) et productivités individuelles sont absorbés dans le brut
+  // moyen pondéré par service ; la masse salariale brute totale est strictement conservée.
+  if (acteCourant(e) === 3 && e.salaries.length > 0) {
+    const premierPassage = e.poolsETP === undefined
+    const pools = poolsAssures(e)
+    for (const salarie of e.salaries) {
+      ajusterPool(pools, serviceDepuisPoste(salarie.poste), 1, salarie.brutMensuel)
+    }
+    e.salaries = []
+    if (premierPassage) {
+      alertes.push(
+        `Changement d'échelle (acte III) : la paie passe en pools d'ETP par service — ` +
+          `vous ne gérez plus des individus, vous pilotez une organisation.`,
+      )
+    }
+  }
+
   // ————— 1. DÉCISIONS —————
+  // Acte III — délégation : les politiques génèrent des décisions AVANT la fusion des décisions
+  // du joueur ; chaque valeur manuelle qui contredit la décision déléguée est un OVERRIDE
+  // (il coûte de l'énergie — micro-management, engine/org/founderEnergy).
+  if (decisions.politiques !== undefined) e.politiques = decisions.politiques
+  if (decisions.delegationActive !== undefined) e.delegationActive = decisions.delegationActive
+  const politiquesActives = e.politiques
+  const delegationEffective =
+    acteCourant(e) === 3 && e.delegationActive === true && politiquesActives !== undefined
+  let nbOverrides = 0
+  if (delegationEffective && politiquesActives !== undefined) {
+    const chargesStructure =
+      e.entreprise.loyerMensuel + e.entreprise.coutsFixesMensuels + masseSalarialeBruteMensuelle(e)
+    const deleguees = decisionsDepuisPolitiques({
+      politiques: politiquesActives,
+      etatResume: {
+        prixReference: e.entreprise.prixReference,
+        prixCourant: e.entreprise.prixVente,
+        caMensuel: e.compteurs.caEncaisseMoisPrecedent,
+        etpActuels: Math.round(effectifTotal(e)),
+        // Design — sans charge de structure, la trésorerie positive vaut « 12 mois devant soi ».
+        tresoMoisDeCharges: chargesStructure > 0 ? e.treso / chargesStructure : e.treso > 0 ? 12 : 0,
+      },
+      couverture: couvertureDelegation(e.directeurs ?? []),
+      rng: rngTour.fork('delegation'),
+    })
+    if (
+      decisions.prixVente !== undefined &&
+      deleguees.prixVente !== undefined &&
+      Math.abs(decisions.prixVente - deleguees.prixVente) > 1e-9
+    ) {
+      nbOverrides += 1
+    }
+    if (
+      decisions.budgetMarketing !== undefined &&
+      deleguees.budgetMarketing !== undefined &&
+      Math.abs(decisions.budgetMarketing - deleguees.budgetMarketing) > 1e-9
+    ) {
+      nbOverrides += 1
+    }
+    if (
+      decisions.embauchesETP !== undefined &&
+      decisions.embauchesETP.etp !== (deleguees.embauchesETP ?? 0)
+    ) {
+      nbOverrides += 1
+    }
+    // Fusion : la décision déléguée ne s'applique que là où le joueur ne fournit rien.
+    if (decisions.prixVente === undefined && deleguees.prixVente !== undefined) {
+      e.entreprise.prixVente = Math.max(0, deleguees.prixVente)
+    }
+    if (decisions.budgetMarketing === undefined && deleguees.budgetMarketing !== undefined) {
+      e.entreprise.budgetMarketing = Math.max(0, deleguees.budgetMarketing)
+    }
+    if (
+      decisions.embauchesETP === undefined &&
+      deleguees.embauchesETP !== undefined &&
+      deleguees.embauchesETP > 0
+    ) {
+      ajusterPool(
+        poolsAssures(e),
+        SERVICE_EMBAUCHE_DELEGUEE,
+        deleguees.embauchesETP,
+        archetype.brutMensuelEmbaucheDefaut,
+      )
+    }
+  }
+
   if (decisions.prixVente !== undefined) e.entreprise.prixVente = Math.max(0, decisions.prixVente)
   if (decisions.budgetMarketing !== undefined) {
     e.entreprise.budgetMarketing = Math.max(0, decisions.budgetMarketing)
@@ -252,9 +446,163 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     decaissements.push({ libelle: 'Investissement en stock', montant })
   }
 
+  // Acte III — ajustement direct d'un pool d'ETP (etp > 0 embauche, etp < 0 réduit le pool).
+  if (decisions.embauchesETP !== undefined && acteCourant(e) === 3) {
+    ajusterPool(
+      poolsAssures(e),
+      decisions.embauchesETP.service,
+      decisions.embauchesETP.etp,
+      archetype.brutMensuelEmbaucheDefaut,
+    )
+  }
+
+  // Acte III — recrutement d'un directeur parmi les candidats du mois (vivier seedé, R6).
+  if (decisions.embaucheDirecteur !== undefined) {
+    const { poste, candidatId } = decisions.embaucheDirecteur
+    const candidat = (e.candidatsDirecteursDuMois ?? []).find(
+      (c) => c.id === candidatId && c.poste === poste,
+    )
+    if (candidat !== undefined) {
+      e.directeurs = [...(e.directeurs ?? []), { ...candidat, moisEmbauche: mois }]
+      alertes.push(`${candidat.nom} prend le poste de directeur ${poste} (${candidat.brutMensuel} € brut/mois).`)
+    } else {
+      alertes.push(`Recrutement annulé : aucun candidat « ${candidatId} » pour le poste ${poste} ce mois-ci.`)
+    }
+  }
+
+  // Levée de fonds : stade déduit du montant, valo pré-money clampée dans la term sheet de
+  // marché (GROWTH_2026), dilution proportionnelle de la cap table (Σ pct reste = 1).
+  if (decisions.leveeDeFonds !== undefined) {
+    const demandeLevee = decisions.leveeDeFonds
+    const stade = stadePourMontant(demandeLevee.montant)
+    if (stade === null) {
+      alertes.push(
+        `Levée de fonds sans suite : aucun stade de financement ne correspond à un ticket de ` +
+          `${Math.round(demandeLevee.montant)} €.`,
+      )
+    } else {
+      // APPROX — CA annuel de référence de la valorisation : dernier exercice clos, à défaut
+      // le cumul de l'année en cours.
+      const caAnnuel = Math.max(e.compteurs.caN1, e.compteurs.caFactureAnnee)
+      const bornes = bornesTermSheet({ stade, caAnnuel })
+      const preMoney = clamp(demandeLevee.preMoney, bornes.valoPreMin, bornes.valoPreMax)
+      const levee = leveeDeFonds({
+        capTable: e.capTable ?? capTableInitiale(e.entreprise.nom),
+        montant: demandeLevee.montant,
+        preMoney,
+        nomInvestisseur: `Fonds ${stade}`,
+      })
+      e.capTable = levee.capTable
+      // APPROX — montant net = montant brut (frais de levée non modélisés avant l'IPO, P6).
+      e.treso += demandeLevee.montant
+      e.compteurs.capitauxPropres =
+        (e.compteurs.capitauxPropres ?? e.entreprise.capitalSocial) + demandeLevee.montant
+      encaissements.push({ libelle: `Levée de fonds (${stade})`, montant: demandeLevee.montant })
+      alertes.push(
+        `Term sheet signée (${stade}) : ${Math.round(demandeLevee.montant)} € levés à ` +
+          `${Math.round(preMoney)} € pré-money — les nouveaux investisseurs prennent ` +
+          `${(levee.pctNouveauxInvestisseurs * 100).toFixed(1)} % du capital.`,
+      )
+    }
+  }
+
+  // ————— NAO (acte III) : obligation annuelle dès qu'un délégué syndical est désigné —————
+  if (
+    effectifTotal(e) >= seuilEffectif('s50') &&
+    GROWTH_2026.seuils.s50.naoSiDelegueSyndical
+  ) {
+    const climat = e.climatSocial ?? CLIMAT_SOCIAL_DEFAUT
+    if (
+      e.delegueSyndical !== true &&
+      (climat < SEUIL_CLIMAT_DELEGUE_SYNDICAL || e.evenementsVus.includes('nao-ouverture'))
+    ) {
+      e.delegueSyndical = true
+      alertes.push(
+        `Un délégué syndical est désigné dans l'entreprise : les négociations annuelles ` +
+          `obligatoires s'imposent désormais chaque année.`,
+      )
+    }
+    if (e.delegueSyndical === true && e.naoAnneeFaite !== e.meta.annee && e.naoEnCours === undefined) {
+      // APPROX — croissance du CA annualisée sur l'année en cours, rapportée à l'exercice clos.
+      const caAnnualise = e.compteurs.caFactureAnnee * (MOIS_PAR_AN / Math.max(1, e.meta.moisCalendaire))
+      const croissanceCA = e.compteurs.caN1 > 0 ? caAnnualise / e.compteurs.caN1 - 1 : 0
+      e.naoEnCours = {
+        bornes: bornesNAO({
+          inflationAnnuelle: INFLATION_ANNUELLE_DESIGN,
+          croissanceCAAnnuelle: croissanceCA,
+          climatSocial: climat,
+        }),
+        moisOuverture: mois,
+      }
+      alertes.push(
+        `NAO ouvertes : les représentants du personnel attendent une proposition ` +
+          `(augmentation générale et prime) — sans réponse sous ${NAO_MOIS_INACTION_MAX} mois, ` +
+          `l'accord se conclura à la borne haute de la fourchette.`,
+      )
+    }
+  }
+  // Résolution de la NAO : proposition du joueur, ou résolution forcée après inaction —
+  // design assumé : ne pas répondre aux syndicats coûte le maximum de la fourchette.
+  if (e.naoEnCours !== undefined) {
+    const nao = e.naoEnCours
+    const inactionForcee =
+      decisions.propositionNAO === undefined && mois - nao.moisOuverture >= NAO_MOIS_INACTION_MAX
+    const proposition =
+      decisions.propositionNAO ??
+      (inactionForcee
+        ? { augmentation: nao.bornes.augmentationMax, prime: nao.bornes.primeMax }
+        : undefined)
+    if (proposition !== undefined) {
+      const resultatNAO = resoudreNAO({
+        proposition,
+        bornes: nao.bornes,
+        climatSocial: e.climatSocial ?? CLIMAT_SOCIAL_DEFAUT,
+        rng: rngTour.fork('nao'),
+      })
+      e.climatSocial = resultatNAO.nouveauClimat
+      if (resultatNAO.accepte) {
+        for (const pool of e.poolsETP ?? []) {
+          pool.brutMoyenMensuel *= 1 + proposition.augmentation
+        }
+        const etpPrimes =
+          (e.poolsETP ?? []).reduce((somme, p) => somme + p.etp, 0) + e.salaries.length
+        const primeTotale = proposition.prime * etpPrimes
+        if (primeTotale > 0) {
+          e.treso -= primeTotale
+          decaissements.push({ libelle: 'Prime NAO (accord collectif)', montant: primeTotale })
+        }
+        alertes.push(
+          inactionForcee
+            ? `NAO conclues par défaut de réponse : accord imposé à la borne haute — ` +
+                `augmentation générale de ${(proposition.augmentation * 100).toFixed(1)} % et ` +
+                `prime de ${Math.round(proposition.prime)} € par ETP.`
+            : `NAO : accord signé — augmentation générale de ` +
+                `${(proposition.augmentation * 100).toFixed(1)} %` +
+                (proposition.prime > 0 ? ` et prime de ${Math.round(proposition.prime)} € par ETP.` : `.`),
+        )
+      } else if (resultatNAO.greveJours > 0) {
+        // Grève : perte de capacité jours/30 pendant un mois (granularité mensuelle — APPROX).
+        e.effetsActifs.push({
+          evenementId: 'nao-greve',
+          type: 'CAPACITE_MULT',
+          facteur: clamp(1 - resultatNAO.greveJours / JOURS_PAR_MOIS, 0, 1),
+          moisFin: mois + 1,
+        })
+        alertes.push(
+          `NAO : rupture des négociations — ${resultatNAO.greveJours} jours de grève ce mois-ci, ` +
+            `la production tourne au ralenti.`,
+        )
+      } else {
+        alertes.push(`NAO : procès-verbal de désaccord — pas de grève, mais le climat social se tend.`)
+      }
+      e.naoAnneeFaite = e.meta.annee
+      delete e.naoEnCours
+    }
+  }
+
   // Réponses aux événements en attente (index du choix, défaut 0) — la file se vide chaque tour.
   for (const attente of e.evenementsEnAttente) {
-    const def = EVENTS_ACTES_1_2.find((d) => d.id === attente.evenementId)
+    const def = EVENTS_TOUS.find((d) => d.id === attente.evenementId)
     if (def === undefined || def.choix.length === 0) continue
     const index = decisions.reponsesEvenements?.[attente.evenementId] ?? 0
     const choix = def.choix[clamp(index, 0, def.choix.length - 1)]
@@ -262,6 +610,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     const applique = appliquerEffets({ etat: e, effets: choix.effets, rng: rngRetards, evenementId: def.id })
     e = applique.etat
     ranger(applique.lignes)
+    alertes.push(...applique.alertes)
   }
   e.evenementsEnAttente = []
   e = purgerEffetsExpires(e)
@@ -284,11 +633,17 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     rng: rngMarche,
   })
 
+  // Capacité : fondateur (modulé énergie + événements) + salariés individuels (P2, insensibles
+  // aux CAPACITE_MULT — sémantique P2 conservée) + pools ETP (acte III, R9 — une grève NAO ou
+  // un événement de capacité frappe les pools, pas les individus historiques).
+  // APPROX — tous les ETP (production, commercial, admin) portent la même capacité unitaire :
+  // la distinction de service est un levier de narration/délégation, pas de rendement (P4).
+  const multCapacite = multiplicateurActif(e, 'CAPACITE_MULT')
+  const etpPools = (e.poolsETP ?? []).reduce((somme, pool) => somme + pool.etp, 0)
   const capacite =
-    e.entreprise.capaciteUnitesFondateur *
-      (0.5 + e.fondateur.energie / 200) *
-      multiplicateurActif(e, 'CAPACITE_MULT') +
-    e.salaries.reduce((somme, s) => somme + s.productiviteUnitesMois, 0)
+    e.entreprise.capaciteUnitesFondateur * facteurCapacite(e.fondateur.energie) * multCapacite +
+    e.salaries.reduce((somme, s) => somme + s.productiviteUnitesMois, 0) +
+    etpPools * archetype.capaciteUnitesParSalarie * multCapacite
 
   const demandeTotale = demande.demandeJoueurUnites
   const aServir = demandeTotale + e.carnetCommandesUnites
@@ -389,6 +744,162 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   // Échéancier du mois (URSSAF le 5, prêts le 10, IS/CFE le 15, TVA le 20, pénalités le 25,
   // salaires le 28) — calculé AVANT la clôture : il s'appuie sur les compteurs du mois précédent.
   const echeances = echeancesDuMois(e)
+
+  // ————— Échéances acte III : paie agrégée (R9), organigramme, seuils sociaux, jalons annuels —————
+  const acte = acteCourant(e)
+  const effectifCourant = effectifTotal(e)
+  const effectifArrondi = Math.round(effectifCourant)
+  const masseMensuelle = masseSalarialeBruteMensuelle(e)
+
+  if (acte === 3) {
+    // Paie des pools : coût employeur sur le brut moyen × ETP (coutEmployeur, A6).
+    let netsPools = 0
+    let chargesPools = 0
+    for (const pool of e.poolsETP ?? []) {
+      if (pool.etp <= 0) continue
+      const cout = coutEmployeur({ brutMensuel: pool.brutMoyenMensuel, effectif: effectifArrondi })
+      netsPools += cout.net * pool.etp
+      chargesPools += (cout.chargesPatronales + cout.chargesSalariales) * pool.etp
+    }
+    if (netsPools > 0) {
+      echeances.push({ jour: JOUR_PAIE, libelle: 'Salaires nets (pools ETP)', type: 'SALAIRES', montant: netsPools })
+    }
+    if (chargesPools > 0) {
+      echeances.push({
+        jour: JOUR_CHARGES_SOCIALES,
+        libelle: 'URSSAF — charges sociales (pools ETP)',
+        type: 'URSSAF',
+        montant: chargesPools,
+      })
+    }
+    // Directeurs : charges dédiées (salaires + charges via coutEmployeur).
+    let netsDirecteurs = 0
+    let chargesDirecteurs = 0
+    for (const directeur of e.directeurs ?? []) {
+      const cout = coutEmployeur({ brutMensuel: directeur.brutMensuel, effectif: effectifArrondi })
+      netsDirecteurs += cout.net
+      chargesDirecteurs += cout.chargesPatronales + cout.chargesSalariales
+    }
+    if (netsDirecteurs > 0) {
+      echeances.push({ jour: JOUR_PAIE, libelle: 'Salaires nets — directeurs', type: 'SALAIRES', montant: netsDirecteurs })
+    }
+    if (chargesDirecteurs > 0) {
+      echeances.push({
+        jour: JOUR_CHARGES_SOCIALES,
+        libelle: 'URSSAF — charges sociales des directeurs',
+        type: 'URSSAF',
+        montant: chargesDirecteurs,
+      })
+    }
+  }
+
+  // Obligations de seuils (A11/A16) — dès l'acte II au régime réel : contributions mensuelles
+  // en % de masse (formation, taxe d'apprentissage), OETH en décembre, index égalité en mars,
+  // honoraires du CAC en juin. Le régime micro les élude (la CFP micro vit dans le micro-social).
+  if (acte >= 2 && e.entreprise.regimeImposition !== 'IR_MICRO' && masseMensuelle > 0) {
+    for (const obligation of obligationsPourEffectif(effectifArrondi)) {
+      if (obligation.type !== 'COUT_MENSUEL_PCT_MASSE' || typeof obligation.valeur !== 'number') continue
+      const montant = obligation.valeur * masseMensuelle
+      if (montant > 0) {
+        echeances.push({ jour: JOUR_CHARGES_SOCIALES, libelle: obligation.libelle, type: 'URSSAF', montant })
+      }
+    }
+    // OETH — contribution annuelle en décembre si le quota n'est pas atteint ; le nombre de
+    // bénéficiaires déjà employés est tiré seedé dans [0, 2 %] de l'effectif (design).
+    if (e.meta.moisCalendaire === MOIS_CONTRIBUTION_OETH) {
+      const beneficiaires = Math.floor(
+        rngTour.fork('oeth').range(0, OETH_PART_BENEFICIAIRES_MAX) * effectifCourant,
+      )
+      const contributionOETH = calculContributionOETH({
+        effectif: effectifArrondi,
+        beneficiairesEmployes: beneficiaires,
+        smicHoraire: LEGAL_FR_2026.salaries.smic.horaire,
+      })
+      if (contributionOETH > 0) {
+        echeances.push({
+          jour: JOUR_JALON_ANNUEL,
+          libelle: 'Contribution OETH — quota de travailleurs handicapés non atteint',
+          type: 'URSSAF',
+          montant: contributionOETH,
+        })
+      }
+    }
+    // Index égalité professionnelle : score retiré chaque année en mars (60-99 seedé, +5 si la
+    // couverture RH de l'organigramme dépasse 0,5, plafonné 100) ; pénalité si score < minimum.
+    if (
+      e.meta.moisCalendaire === MOIS_PENALITE_INDEX_EGALITE &&
+      effectifCourant >= seuilEffectif('s50')
+    ) {
+      const rngIndex = rngTour.fork('index-egalite')
+      const couvertureRH = couvertureDelegation(e.directeurs ?? []).RH
+      e.indexEgalite = Math.min(
+        100,
+        rngIndex.int(INDEX_EGALITE_TIRAGE_MIN, INDEX_EGALITE_TIRAGE_MAX) +
+          (couvertureRH > INDEX_EGALITE_SEUIL_COUVERTURE_RH ? INDEX_EGALITE_BONUS_RH : 0),
+      )
+      const penalite = penaliteIndexEgalite({
+        score: e.indexEgalite,
+        // APPROX — masse annuelle annualisée depuis la masse du mois (l'exercice n'est pas clos en mars).
+        masseSalarialeAnnuelle: masseMensuelle * MOIS_PAR_AN,
+      })
+      if (penalite > 0) {
+        echeances.push({
+          jour: JOUR_PENALITE_INDEX,
+          libelle: `Pénalité index de l'égalité professionnelle (score ${e.indexEgalite})`,
+          type: 'PENALITE',
+          montant: penalite,
+        })
+        alertes.push(
+          `Index de l'égalité professionnelle publié : ${e.indexEgalite} points — sous le ` +
+            `minimum, la pénalité tombe.`,
+        )
+      }
+    }
+    // Commissaire aux comptes : honoraires annuels en juin si 2 des 3 critères sont atteints.
+    if (e.meta.moisCalendaire === MOIS_HONORAIRES_CAC) {
+      // APPROX — total de bilan approché : trésorerie positive + stocks + créances clients TTC.
+      const creancesClients = e.factures
+        .filter((f) => !f.payee)
+        .reduce((somme, f) => somme + f.montantHT * (1 + f.tauxTVA), 0)
+      const totalBilan = Math.max(0, e.treso) + e.entreprise.stocksValeur + creancesClients
+      const cac = cacObligatoire({
+        totalBilan,
+        ca: Math.max(e.compteurs.caN1, e.compteurs.caFactureAnnee),
+        effectif: effectifArrondi,
+      })
+      if (cac.obligatoire) {
+        echeances.push({
+          jour: JOUR_JALON_ANNUEL,
+          libelle: 'Honoraires du commissaire aux comptes',
+          type: 'CHARGES_FIXES',
+          montant: cac.honorairesEstimes,
+        })
+      }
+    }
+  }
+
+  // Participation de l'exercice clos : décaissée en avril avec son forfait social.
+  // APPROX — la participation versée n'est pas retraitée du résultat fiscal approché.
+  const participationDue = e.participationDueN1 ?? 0
+  if (e.meta.moisCalendaire === MOIS_VERSEMENT_PARTICIPATION && participationDue > 0) {
+    echeances.push({
+      jour: JOUR_JALON_ANNUEL,
+      libelle: LIBELLE_PARTICIPATION,
+      type: 'AUTRE',
+      montant: participationDue,
+    })
+    const forfait =
+      participationDue * tauxForfaitSocial({ dispositif: 'PARTICIPATION', effectif: effectifArrondi })
+    if (forfait > 0) {
+      echeances.push({
+        jour: JOUR_JALON_ANNUEL,
+        libelle: 'Forfait social sur la participation',
+        type: 'URSSAF',
+        montant: forfait,
+      })
+    }
+  }
+
   const paiement = payerEcheances({
     treso: e.treso,
     echeances,
@@ -416,6 +927,20 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     e.scoreLegalite = clamp(e.scoreLegalite - PENALITE_LEGALITE_IMPAYE, 0, 100)
   }
   e.compteurs.penalitesEnAttente = penalitesSuivantes
+
+  // Participation versée → climat social +5 (design, spec P4). Impayée : la dette vit
+  // désormais dans la mécanique des pénalités reportées — pas de bonus de climat.
+  if (e.meta.moisCalendaire === MOIS_VERSEMENT_PARTICIPATION && participationDue > 0) {
+    if (paiement.payees.some((p) => p.libelle === LIBELLE_PARTICIPATION)) {
+      e.climatSocial = clamp(
+        (e.climatSocial ?? CLIMAT_SOCIAL_DEFAUT) + CLIMAT_BONUS_PARTICIPATION,
+        0,
+        100,
+      )
+      alertes.push('Participation aux résultats versée aux salariés — le climat social s\'améliore.')
+    }
+    e.participationDueN1 = 0
+  }
 
   // ARE — maintien : cumul intégral à rémunération nulle, abattement sinon (are.ts).
   if (e.fondateur.areMoisRestants > 0) {
@@ -449,11 +974,15 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   })
 
   // ————— 4. ÉVÉNEMENTS —————
+  // Pool complet (actes I-III) : le tirage reçoit l'effectif réel (tags effectifMin) et
+  // l'acte réel de la partie (une levée fait entrer en acte 3 sous les 50 salariés).
   const tires = tirerEvenements({
     etat: e,
-    defs: EVENTS_ACTES_1_2,
+    defs: EVENTS_TOUS,
     rng: rngEvenements,
     multPoidsNegatifs: difficulte.multPoidsEvenementsNegatifs,
+    effectif: effectifArrondi,
+    acte,
   })
   for (const def of tires) {
     evenementsDuMois.push({ id: def.id, titre: def.titre })
@@ -469,6 +998,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
       })
       e = applique.etat
       ranger(applique.lignes)
+      alertes.push(...applique.alertes)
     }
   }
 
@@ -486,6 +1016,31 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
       benefice: Math.max(0, compteurs.resultatCumuleAnnee),
       pmeEligible: true,
     }).impot
+    // P4 — participation obligatoire dès 50 salariés (GROWTH_2026.seuils.s50) : réserve
+    // spéciale calculée sur l'exercice clos, décaissée en avril avec le forfait social.
+    // APPROX — B = résultat fiscal approché positif (avant IS) ; VA = CA facturé − coûts
+    // variables cumulés ; S = masse salariale brute cumulée (pools et directeurs compris).
+    if (effectifCourant >= seuilEffectif('s50')) {
+      const { rsp } = calculParticipation({
+        beneficeNetFiscal: Math.max(0, compteurs.resultatCumuleAnnee),
+        capitauxPropres: compteurs.capitauxPropres ?? e.entreprise.capitalSocial,
+        salaires: compteurs.masseSalarialeAnnee ?? 0,
+        valeurAjoutee: compteurs.caFactureAnnee - (compteurs.coutsVariablesAnnee ?? 0),
+      })
+      if (rsp > 0) {
+        e.participationDueN1 = rsp
+        alertes.push(
+          `Réserve spéciale de participation constituée sur l'exercice clos : ` +
+            `${Math.round(rsp)} € à verser aux salariés en avril.`,
+        )
+      }
+    }
+    // P4 — capitaux propres approchés : le résultat de l'exercice clos s'accumule (non
+    // distribué), plancher 0. APPROX — dividendes et pertes reportables non modélisés ici.
+    compteurs.capitauxPropres = Math.max(
+      0,
+      (compteurs.capitauxPropres ?? e.entreprise.capitalSocial) + compteurs.resultatCumuleAnnee,
+    )
     if (e.entreprise.regimeImposition === 'IR_MICRO' && e.entreprise.categorieMicro !== null) {
       const plafond = LEGAL_FR_2026.micro.plafondsCA[e.entreprise.categorieMicro]
       if (compteurs.caEncaisseAnnee > plafond) {
@@ -509,6 +1064,8 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     compteurs.resultatCumuleAnnee = 0
     compteurs.tvaNetteCumuleeAnnee = 0
     compteurs.dateFranchissementMajoreTVA = null
+    compteurs.masseSalarialeAnnee = 0
+    compteurs.coutsVariablesAnnee = 0
   }
 
   const caEncaisseMoisHT = comptantHT + facturesEncaisseesHT
@@ -522,7 +1079,9 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   compteurs.tvaCollecteeMoisPrecedent = tvaCollecteeMois
   compteurs.tvaDeductibleMoisPrecedent = tvaDeductibleMois
   compteurs.tvaNetteCumuleeAnnee = (compteurs.tvaNetteCumuleeAnnee ?? 0) + tvaCollecteeMois - tvaDeductibleMois
-  compteurs.brutsVersesMoisPrecedent = e.salaries.reduce((somme, s) => somme + s.brutMensuel, 0)
+  compteurs.brutsVersesMoisPrecedent = masseMensuelle
+  compteurs.masseSalarialeAnnee = (compteurs.masseSalarialeAnnee ?? 0) + masseMensuelle
+  compteurs.coutsVariablesAnnee = (compteurs.coutsVariablesAnnee ?? 0) + coutVariable
 
   // APPROX — résultat fiscal approché : CA facturé − coûts variables − marketing − charges
   // d'exploitation DUES (même impayées) − intérêts d'emprunt. Les flux exceptionnels
@@ -534,11 +1093,40 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     caFacture - coutVariable - e.entreprise.budgetMarketing - chargesDues - interetsPrets
 
   if (e.entreprise.acreMoisRestants > 0) e.entreprise.acreMoisRestants -= 1
+  // Charge managériale : 0,5 pt/salarié sans délégation (formule P2 inchangée — effectifTotal
+  // vaut salaries.length hors acte III) ; 0,15 pt/ETP + 3 pts par override avec délégation.
   e.fondateur.energie = clamp(
-    e.fondateur.energie + ENERGIE_RECUP_MENSUELLE - ENERGIE_COUT_PAR_SALARIE * e.salaries.length,
+    e.fondateur.energie +
+      ENERGIE_RECUP_MENSUELLE -
+      coutEnergieMensuel({
+        effectifOuETP: effectifTotal(e),
+        delegationActive: delegationEffective,
+        nbDecisionsManuellesOverride: nbOverrides,
+      }),
     0,
     100,
   )
+
+  // Vivier de directeurs : régénéré chaque mois (seedé, R6) tant qu'un poste est vacant en
+  // acte III — les candidats non recrutés ce mois-ci ne reviennent pas.
+  if (acteCourant(e) === 3) {
+    const postesOccupes = new Set((e.directeurs ?? []).map((d) => d.poste))
+    const postesVacants = POSTES_DIRECTEURS.filter((poste) => !postesOccupes.has(poste))
+    if (postesVacants.length > 0) {
+      const rngCandidats = rngTour.fork('candidats-directeurs')
+      e.candidatsDirecteursDuMois = postesVacants.flatMap((poste) =>
+        candidatsDirecteurs({
+          poste,
+          rng: rngCandidats,
+          smicMensuel: LEGAL_FR_2026.salaries.smic.mensuelBrut,
+        }),
+      )
+    } else {
+      e.candidatsDirecteursDuMois = []
+    }
+  } else if (e.candidatsDirecteursDuMois !== undefined) {
+    delete e.candidatsDirecteursDuMois
+  }
 
   // Franchise en base de TVA : franchissement du seuil majoré en cours d'année (bascule
   // immédiate) ou du seuil de base au 1er janvier (caN1 > base ⇒ JANVIER_N1).

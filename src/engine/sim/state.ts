@@ -4,6 +4,9 @@
 // Le RNG n'est jamais stocké : chaque tour dérive ses flux de (seed, mois, domaine) — règle R6.
 
 import type { MicroCategorie, StatutJuridique, TauxTVA, MoisDeJeu } from '../types'
+import type { CapTable } from '../finance/equity'
+import type { Directeur, PosteDirecteur } from '../org/orgchart'
+import type { Politiques } from '../org/policies'
 
 export type Difficulte = 'DECOUVERTE' | 'REALISTE' | 'CAUCHEMAR'
 export type ModeRun = 'SPRINT' | 'EMPIRE'
@@ -88,6 +91,24 @@ export interface EffetActif {
   moisFin: MoisDeJeu
 }
 
+// ————— Acte III (P4) — agrégation d'échelle (R9) et dialogue social —————
+
+/** Services des pools d'ETP agrégés (acte III) — à 50+ salariés, on ne suit plus les individus. */
+export type ServicePool = 'PRODUCTION' | 'COMMERCIAL' | 'ADMIN'
+
+export interface PoolETP {
+  service: ServicePool
+  etp: number
+  brutMoyenMensuel: number
+}
+
+export interface NaoEnCours {
+  /** Bornes moteur de la négociation — type structurel équivalent à BornesNAO (engine/social/nao). */
+  bornes: { augmentationMin: number; augmentationMax: number; primeMax: number }
+  /** Mois de jeu d'ouverture : sans réponse du joueur pendant 3 mois, résolution forcée à la borne max. */
+  moisOuverture: MoisDeJeu
+}
+
 export interface Irregularites {
   cotisationsEludees: number
   tvaEludee: number
@@ -160,6 +181,12 @@ export interface CompteursFiscaux {
   anneesDepassementPlafondMicro?: number
   /** P2 — mois consécutifs avec au moins une échéance fiscale/sociale (URSSAF, TVA, IS, CFE) impayée : au seuil SIM_DESIGN, les créanciers publics assignent en redressement. Optionnel : compat sauvegardes antérieures. */
   moisImpayesFiscauxConsecutifs?: number
+  /** P4 — capitaux propres approchés (C de la participation) : capital social + levées + résultats cumulés non distribués, plancher 0. Optionnel : compat sauvegardes antérieures. */
+  capitauxPropres?: number
+  /** P4 — masse salariale brute cumulée sur l'année civile (S de la participation), pools et directeurs compris. Optionnel : compat sauvegardes antérieures. */
+  masseSalarialeAnnee?: number
+  /** P4 — coûts variables cumulés sur l'année civile (VA approchée = CA facturé − coûts variables). Optionnel : compat sauvegardes antérieures. */
+  coutsVariablesAnnee?: number
 }
 
 export interface EvenementEnAttente {
@@ -218,6 +245,30 @@ export interface EtatPartie {
   cessation: { active: boolean; moisDebut: MoisDeJeu | null }
   gameOver: CauseGameOver | null
   historique: RapportMensuel[]
+  // ————— Acte III (P4) — champs OPTIONNELS : les sauvegardes P2/P3 restent chargeables telles quelles —————
+  /** Table de capitalisation (levées de fonds) — absente tant qu'aucune levée n'a eu lieu. */
+  capTable?: CapTable
+  /** Directeurs en poste (organigramme acte III). */
+  directeurs?: Directeur[]
+  /** Vivier de candidats aux postes vacants, régénéré chaque mois en acte III (seedé, R6). */
+  candidatsDirecteursDuMois?: Directeur[]
+  /** Politiques de délégation fixées par le joueur (exécutées si delegationActive). */
+  politiques?: Politiques
+  delegationActive?: boolean
+  /** Climat social 0-100 (absent = défaut 70, aligné eventEngine). */
+  climatSocial?: number
+  /** Pools d'ETP agrégés (R9) — remplacent salaries[] dès l'entrée en acte III. */
+  poolsETP?: PoolETP[]
+  /** Négociation annuelle obligatoire ouverte, en attente d'une proposition du joueur. */
+  naoEnCours?: NaoEnCours
+  /** Année civile de la dernière NAO résolue (une NAO par an). */
+  naoAnneeFaite?: number
+  /** Réserve spéciale de participation de l'exercice clos, à décaisser en avril. */
+  participationDueN1?: number
+  /** Dernier score « index égalité professionnelle » publié (retiré chaque année en mars). */
+  indexEgalite?: number
+  /** Un délégué syndical est désigné (déclenche l'obligation annuelle de NAO dès 50). */
+  delegueSyndical?: boolean
 }
 
 export interface DecisionsMensuelles {
@@ -236,6 +287,18 @@ export interface DecisionsMensuelles {
   investissementStock?: number
   /** evenementId → index du choix retenu (défaut : 0). */
   reponsesEvenements?: Record<string, number>
+  // ————— Acte III (P4) —————
+  /** Levée de fonds : montant recherché et valo pré-money proposée (clampée dans la term sheet). */
+  leveeDeFonds?: { montant: number; preMoney: number }
+  /** Recrutement d'un directeur parmi candidatsDirecteursDuMois. */
+  embaucheDirecteur?: { poste: PosteDirecteur; candidatId: string }
+  /** (Re)définition des politiques de délégation. */
+  politiques?: Politiques
+  delegationActive?: boolean
+  /** Réponse à la NAO en cours (naoEnCours) : augmentation générale (taux) et prime (€/ETP). */
+  propositionNAO?: { augmentation: number; prime: number }
+  /** Ajustement d'un pool d'ETP (acte III) : etp > 0 embauche, etp < 0 réduit le pool. */
+  embauchesETP?: { service: ServicePool; etp: number }
 }
 
 export interface ResultatTour {

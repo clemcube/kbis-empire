@@ -7,9 +7,11 @@ import {
   multiplicateurActif,
   purgerEffetsExpires,
   tirerEvenements,
+  type EtatEvenements,
   type EvenementDef,
 } from '../../../src/engine/events/eventEngine'
-import { EVENTS_ACTES_1_2 } from '../../../src/data/events'
+import type { Directeur } from '../../../src/engine/org/orgchart'
+import { EVENTS_ACTES_1_2, EVENTS_ACTE_3 } from '../../../src/data/events'
 import { LEGAL_FR_2026 } from '../../../src/data/legalFR2026'
 import type { EtatPartie, Facture, Salarie } from '../../../src/engine/sim/state'
 import { expectClose } from '../../helpers'
@@ -129,8 +131,19 @@ function defTest(patch?: Partial<EvenementDef>): EvenementDef {
   }
 }
 
-function idsTires(etat: EtatPartie, defs: EvenementDef[], seed: number): string[] {
-  return tirerEvenements({ etat, defs, rng: createRng(seed), multPoidsNegatifs: 1 }).map((d) => d.id)
+function idsTires(etat: EtatPartie, defs: EvenementDef[], seed: number, effectif?: number): string[] {
+  return tirerEvenements({ etat, defs, rng: createRng(seed), multPoidsNegatifs: 1, effectif }).map((d) => d.id)
+}
+
+function creerDirecteur(poste: Directeur['poste']): Directeur {
+  return {
+    id: `dir-${poste.toLowerCase()}-test`,
+    poste,
+    nom: 'Directeur Témoin',
+    brutMensuel: 6000,
+    competence: 0.7,
+    moisEmbauche: 1,
+  }
 }
 
 // ————————————————————————————————— Tirage —————————————————————————————————
@@ -239,6 +252,51 @@ describe('tirerEvenements', () => {
     }
     expect(total).toBeGreaterThan(0)
     expect(mechants / total).toBeGreaterThan(0.6)
+  })
+
+  it('filtre par effectifMin : exclu à 30 salariés, éligible à 60 (paramètre effectif explicite)', () => {
+    const defs = [defTest({ id: 'grande-maison', tags: { actes: [2, 3], effectifMin: 50 } })]
+    const etat = creerEtat()
+    let tirages = 0
+    for (let seed = 1; seed <= 40; seed++) {
+      expect(idsTires(etat, defs, seed, 30)).toEqual([])
+      tirages += idsTires(etat, defs, seed, 60).length
+    }
+    expect(tirages).toBeGreaterThan(0)
+  })
+
+  it("dérive l'effectif des salariés de l'état quand le paramètre effectif est omis (compat P2/P3)", () => {
+    const defs = [defTest({ id: 'grande-maison', tags: { actes: [2, 3], effectifMin: 50 } })]
+    const etat30 = creerEtat({ salaries: creerSalaries(30) })
+    const etat60 = creerEtat({ salaries: creerSalaries(60) })
+    let tirages = 0
+    for (let seed = 1; seed <= 40; seed++) {
+      expect(idsTires(etat30, defs, seed)).toEqual([])
+      tirages += idsTires(etat60, defs, seed).length
+    }
+    expect(tirages).toBeGreaterThan(0)
+  })
+
+  it("acte 3 dérivé de l'effectif : un événement actes [3] sort à 60 salariés, jamais à 30", () => {
+    const defs = [defTest({ id: 'acte3-only', tags: { actes: [3] } })]
+    const etat = creerEtat()
+    let tirages = 0
+    for (let seed = 1; seed <= 40; seed++) {
+      expect(idsTires(etat, defs, seed, 30)).toEqual([])
+      tirages += idsTires(etat, defs, seed, 60).length
+    }
+    expect(tirages).toBeGreaterThan(0)
+  })
+
+  it("nao-ouverture (pool réel) : tirable à 60 salariés, hors de portée à 30", () => {
+    const defs = EVENTS_ACTE_3.filter((d) => d.id === 'nao-ouverture')
+    const etat = creerEtat()
+    let tirages = 0
+    for (let seed = 1; seed <= 60; seed++) {
+      expect(idsTires(etat, defs, seed, 30)).toEqual([])
+      tirages += idsTires(etat, defs, seed, 60).length
+    }
+    expect(tirages).toBeGreaterThan(0)
   })
 })
 
@@ -426,5 +484,158 @@ describe('appliquerEffets', () => {
     expect(etat.entreprise.reputation).toBe(5)
     expect(etat.fondateur.energie).toBe(0)
     expect(etat.scoreLegalite).toBe(100)
+  })
+})
+
+// ————————————————————————————————— Effets acte III (P4) —————————————————————————————————
+
+describe('appliquerEffets — effets acte III', () => {
+  it("est pure sur les nouveaux effets : l'état d'entrée (climat + directeurs) n'est jamais muté", () => {
+    const etat: EtatEvenements = {
+      ...creerEtat(),
+      climatSocial: 55,
+      directeurs: [creerDirecteur('COMMERCIAL'), creerDirecteur('FINANCE')],
+    }
+    const instantane = JSON.stringify(etat)
+    appliquerEffets({
+      etat,
+      effets: [
+        { type: 'CLIMAT_SOCIAL_DELTA', delta: -20 },
+        { type: 'GREVE', joursParMois: 6, moisDuree: 2 },
+        { type: 'DEPART_DIRECTEUR', poste: 'COMMERCIAL' },
+        { type: 'SUBVENTION', libelle: 'Subvention test', montant: 50_000 },
+        { type: 'AUDIT_CAC' },
+      ],
+      rng: createRng(1),
+    })
+    expect(JSON.stringify(etat)).toBe(instantane)
+  })
+
+  it('CLIMAT_SOCIAL_DELTA part du défaut 70 quand le champ est absent, et reste borné 0-100', () => {
+    const { etat } = appliquerEffets({
+      etat: creerEtat(),
+      effets: [{ type: 'CLIMAT_SOCIAL_DELTA', delta: -10 }],
+      rng: createRng(1),
+    })
+    expect(etat.climatSocial).toBe(60)
+
+    const { etat: plafonne } = appliquerEffets({
+      etat: { ...creerEtat(), climatSocial: 95 },
+      effets: [{ type: 'CLIMAT_SOCIAL_DELTA', delta: 15 }],
+      rng: createRng(1),
+    })
+    expect(plafonne.climatSocial).toBe(100)
+
+    const { etat: plancher } = appliquerEffets({
+      etat: { ...creerEtat(), climatSocial: 5 },
+      effets: [{ type: 'CLIMAT_SOCIAL_DELTA', delta: -15 }],
+      rng: createRng(1),
+    })
+    expect(plancher.climatSocial).toBe(0)
+  })
+
+  it('GREVE se traduit en CAPACITE_MULT de facteur 1 − jours/30, qui expire puis se purge', () => {
+    const { etat } = appliquerEffets({
+      etat: creerEtat(), // mois 3
+      effets: [{ type: 'GREVE', joursParMois: 6, moisDuree: 2 }],
+      rng: createRng(1),
+      evenementId: 'greve-test',
+    })
+    expect(etat.effetsActifs).toEqual([
+      { evenementId: 'greve-test', type: 'CAPACITE_MULT', facteur: 1 - 6 / 30, moisFin: 5 },
+    ])
+    expect(multiplicateurActif(etat, 'CAPACITE_MULT')).toBeCloseTo(0.8)
+
+    const pendant = { ...etat, meta: { ...etat.meta, mois: 4 } }
+    expect(multiplicateurActif(pendant, 'CAPACITE_MULT')).toBeCloseTo(0.8)
+
+    const apres = { ...etat, meta: { ...etat.meta, mois: 5 } }
+    expect(multiplicateurActif(apres, 'CAPACITE_MULT')).toBe(1)
+    expect(purgerEffetsExpires(apres).effetsActifs).toEqual([])
+  })
+
+  it('GREVE borne le facteur à 0 même au-delà de 30 jours par mois (arrêt total, jamais négatif)', () => {
+    const { etat } = appliquerEffets({
+      etat: creerEtat(),
+      effets: [{ type: 'GREVE', joursParMois: 45, moisDuree: 1 }],
+      rng: createRng(1),
+    })
+    expect(etat.effetsActifs[0]?.facteur).toBe(0)
+  })
+
+  it('DEPART_DIRECTEUR retire le directeur du poste visé et lui seul', () => {
+    const { etat } = appliquerEffets({
+      etat: {
+        ...creerEtat(),
+        directeurs: [creerDirecteur('COMMERCIAL'), creerDirecteur('PRODUCTION'), creerDirecteur('RH')],
+      },
+      effets: [{ type: 'DEPART_DIRECTEUR', poste: 'COMMERCIAL' }],
+      rng: createRng(1),
+    })
+    expect(etat.directeurs?.map((d) => d.poste)).toEqual(['PRODUCTION', 'RH'])
+  })
+
+  it('DEPART_DIRECTEUR est un no-op silencieux sans organigramme (état P2/P3) ou poste vacant', () => {
+    const { etat: sansOrganigramme } = appliquerEffets({
+      etat: creerEtat(),
+      effets: [{ type: 'DEPART_DIRECTEUR', poste: 'FINANCE' }],
+      rng: createRng(1),
+    })
+    expect(sansOrganigramme.directeurs).toBeUndefined()
+
+    const { etat: posteVacant } = appliquerEffets({
+      etat: { ...creerEtat(), directeurs: [creerDirecteur('RH')] },
+      effets: [{ type: 'DEPART_DIRECTEUR', poste: 'FINANCE' }],
+      rng: createRng(1),
+    })
+    expect(posteVacant.directeurs?.map((d) => d.poste)).toEqual(['RH'])
+  })
+
+  it('SUBVENTION crédite la trésorerie et produit une ligne de flux libellée', () => {
+    const { etat, lignes } = appliquerEffets({
+      etat: creerEtat(),
+      effets: [{ type: 'SUBVENTION', libelle: 'Subvention France 2030 — premier versement', montant: 50_000 }],
+      rng: createRng(1),
+    })
+    expect(etat.treso).toBe(60_000)
+    expect(lignes).toEqual([{ libelle: 'Subvention France 2030 — premier versement', montant: 50_000 }])
+  })
+
+  it('AUDIT_CAC — certification sans réserve : score ≥ 60 et zéro irrégularité → légalité +2, aucune alerte', () => {
+    const { etat, lignes, alertes } = appliquerEffets({
+      etat: creerEtat({ scoreLegalite: 80 }),
+      effets: [{ type: 'AUDIT_CAC' }],
+      rng: createRng(1),
+    })
+    expect(etat.scoreLegalite).toBe(82)
+    expect(alertes).toEqual([])
+    expect(lignes).toEqual([])
+    expect(etat.treso).toBe(10_000)
+  })
+
+  it('AUDIT_CAC — réserves sur score de légalité < 60 : légalité −5 et alerte remontée', () => {
+    const { etat, alertes } = appliquerEffets({
+      etat: creerEtat({ scoreLegalite: 50 }),
+      effets: [{ type: 'AUDIT_CAC' }],
+      rng: createRng(1),
+    })
+    expect(etat.scoreLegalite).toBe(45)
+    expect(alertes).toHaveLength(1)
+    expect(alertes[0]).toContain('RÉSERVES')
+  })
+
+  it('AUDIT_CAC — réserves sur irrégularités même à score irréprochable', () => {
+    const { etat, alertes } = appliquerEffets({
+      etat: creerEtat({
+        scoreLegalite: 100,
+        irregularites: { cotisationsEludees: 0, tvaEludee: 0, caDissimule: 2000 },
+      }),
+      effets: [{ type: 'AUDIT_CAC' }],
+      rng: createRng(1),
+    })
+    expect(etat.scoreLegalite).toBe(95)
+    expect(alertes).toHaveLength(1)
+    // le CAC signale, il ne redresse pas : les compteurs d'irrégularités restent en l'état
+    expect(etat.irregularites.caDissimule).toBe(2000)
   })
 })
