@@ -1,12 +1,12 @@
 # ÉTAT DU PROJET — KBIS : EMPIRE
 
-Dernière mise à jour : 2026-07-07 — P0 et P1 terminés, portes vertes.
+Dernière mise à jour : 2026-07-07 — P0, P1 et P2 terminés, portes vertes (QA finale P2).
 
 ## Phases
 
 - [x] **P0** Scaffold (Vite/TS strict/Vitest/Tailwind, CI Pages, agents, /audit-legal)
 - [x] **P1** Moteur fiscal/social FR : legalFR2026.ts + engine/fiscal|social + golden T1-T10 verts
-- [ ] P2 Simulation actes I-II (marché, concurrents heuristiques, tréso/BFR, saves IndexedDB)
+- [x] **P2** Simulation actes I-II (marché, concurrents heuristiques, tréso/BFR, saves IndexedDB)
 - [ ] P3 Phase 0 + simulateur de statut + cockpit jouable (mode Sprint finissable)
 - [ ] P4 Acte III (seuils sociaux, participation, NAO, délégation, CAC, export UE)
 - [ ] P5 Acte IV (holding, intégration fiscale, M&A, LBO, consolidation)
@@ -38,10 +38,74 @@ Dernière mise à jour : 2026-07-07 — P0 et P1 terminés, portes vertes.
 - **Limites** : consolidées dans LIMITES.md (section « Précisions moteur (P1) »).
 - À faire en P3 (noté) : bump recharts v2 → v3 avant la première UI de graphiques.
 
-## Prochaine étape : P2
+### P2 — moteur d'événements + pool actes I-II — 2026-07-07
 
-Simulation actes I-II — `engine/market/` (demande, concurrents heuristiques, saisonnalité),
-`engine/finance/` cashflow + bfr + loans, `engine/sim/turnResolver.ts` (boucle mensuelle,
-échéancier aux vraies dates : URSSAF le 5, TVA le 15-24, acomptes IS, CFE 15/12),
-`engine/events/eventEngine.ts`, saves IndexedDB, archétypes (volet économique).
-Puis commandes `/simulate` et `/balance-report`.
+- **Moteur** : `engine/events/eventEngine.ts` — types `EffetEvenement`/`EvenementDef`,
+  `tirerEvenements` (filtres actes/archétype/scoreLegalite/regimeTVA/dateExacte, 0-2 tirages
+  pondérés, dateExacte toujours tirée, uniques exclus), `appliquerEffets` (pur, structuredClone,
+  redressements URSSAF/fiscal depuis `LEGAL_FR_2026.controles`, contrôle blanc énergie −5 /
+  légalité +2), `purgerEffetsExpires`, `multiplicateurActif`.
+- **Données** : `src/data/events.ts` — **60 événements réels** (zéro placeholder), ton courrier
+  administratif pince-sans-rire ; tous les imposés présents (`ctrl-urssaf`,
+  `facturation-electronique` dateExacte 2026-09 unique, `ecom-taxe-colis` positif e-commerce,
+  `canicule`, `client-au-black`, `denonciation-concurrent` ≤ 70, `cyber-rancon`, `nao-salaires`
+  acte II, `enquete-journaliste`…) ; ≥ 1 événement dédié par archétype (`freelance-dev`,
+  `food-truck`, `boulangerie`, `ecom`, `batiment`, `conseil` — ids provisoires, annexe C absente
+  du dépôt) ; paramètres de design du tirage exportés (`TIRAGE_EVENEMENTS`).
+- **Tests : 37 verts** — 15 complétude data (comptage ≥ 50, ids uniques, imposés, tags,
+  effets bien formés), 22 moteur (déterminisme, bornes 0-2, dateExacte forcée, filtres, pureté,
+  expiration des multiplicateurs, contrôles avec/sans irrégularités, CA dissimulé tracké).
+- NAO/audit CAC/covenant/OPA/Pilier 2/CBAM version actes III-V : arrivent avec P4-P6/P8
+  (le type d'état P2 ne porte pas encore ces mécaniques) ; `dialogues.ts` (répliques personas)
+  arrive avec P7.
+
+### P2 — QA finale — 2026-07-07
+
+- **Suite complète : 406 verts / 0 rouge** (34 fichiers) ; typecheck, audit-legal et build verts.
+- **1 test corrigé** (`tests/engine/sim/turnResolver.test.ts`, score V1) : il figeait la tréso
+  de départ du food-truck à 15 000 € alors que l'archétype a été rééquilibré à 12 000 €
+  (équilibrage P2) — l'attendu est désormais dérivé de l'état, robuste aux rééquilibrages.
+  Aucun golden touché, aucun bug moteur.
+- **+6 tests turnResolver** (prêts honneur/bancaire/amortissement, franchissement et sortie du
+  plafond micro, garde-fou archétype inconnu) : couverture moteur 99,26 % (turnResolver
+  89,7 % → 98,3 %).
+- **R6 vérifié** : zéro `Math.random`/`Date.now` dans `src/engine/` et `src/data/` (hors
+  commentaires d'interdiction). Zéro TODO/FIXME/placeholder ; les 4 `APPROX(PENDING-DATA)`
+  restants sont le mécanisme sanctionné (jour URSSAF, sortie micro 2 ans, annexe C, stage).
+- **LIMITES.md** : section « boucle mensuelle, score, saves (P2) » ajoutée — documente les
+  APPROX du turnResolver (sortie micro, cessation 3 mois, solde IS via acomptes N+1, TVA
+  déductible estimée, résultat fiscal approché…) qui manquaient (R8).
+
+### P2 — correctifs QA/balance (game over atteignable, cohérence événements↔archétypes, params légaux) — 2026-07-07
+
+- **Game over atteignable** (bug « morts impossibles » : 0 mort sur 3 600 parties) :
+  `SIM_DESIGN` exporté par `archetypes.ts` (assignation après 3 mois d'impayés fiscaux
+  consécutifs, encours de pénalités toléré 3 mois de charges, LJ après 2 mois de cessation) ;
+  compteur `moisImpayesFiscauxConsecutifs` dans `CompteursFiscaux` ; assignation URSSAF →
+  cessation même à trésorerie positive ; LJ si cessation ≥ 2 mois ET (sous l'eau OU pénalités >
+  3 mois de charges) ; boule de neige : chaque report de PENALITE impayée ré-applique la
+  majoration de retard ; nouveau game over `RADIATION` à score de légalité 0. Règle historique
+  « 3 mois sous le découvert » conservée.
+- **Alignement événements ↔ archétypes** : tous les `tags.archetypes` utilisent les clés
+  réelles de `ARCHETYPES` (`ecom`→`e-commerce-niche`, `batiment`→`plombier`,
+  `conseil`→`conseil-b2b`, `freelance-dev`→retag multi-archétypes, ids stables conservés) ;
+  `ARCHETYPES_ACTES_1_2` provisoire supprimé ; **12 nouveaux événements dédiés** (saas ×2,
+  laser ×2, coiffure ×2, marketplace ×2, greentech ×2, agro ×2 — pool 60 → 72) ;
+  `evenementsDedies` des 12 archétypes pointent des ids existants ;
+  `tests/data/coherence.test.ts` verrouille le tout.
+- **Paramètres légaux** : `micro.sortieRegimeApresAnneesDepassement`,
+  `salaries.gratificationStageMensuelle`, `echeancesSociales.jourUrssaf` ajoutés à
+  `legalFR2026.ts` et branchés dans cashflow/turnResolver/events — **zéro
+  `APPROX(PENDING-DATA)` restant** dans `src/` et `scripts/`.
+- **Tests : 414 verts** (+8 : 4 cohérence data, 4 game over — assignation→LJ, radiation,
+  remise à zéro du compteur, recomposition des pénalités). Typecheck, audit-legal, build verts.
+- **Équilibrage (simulate 100×60, rapports régénérés + RAPPORT.md)** : survie médiane tous
+  archétypes DECOUVERTE 100 %, REALISTE 99 %, CAUCHEMAR 96 % — les morts existent désormais
+  (CAUCHEMAR : 219/1200, radiation dominante ; REALISTE : 110/1200). Anomalie documentée dans
+  LIMITES.md pour P9 : `marketplace-services` meurt plus en DECOUVERTE (33 %) qu'en CAUCHEMAR
+  (politique d'embauche du bot déficitaire quand la demande est dopée).
+
+## Prochaine étape : P3
+
+Phase 0 + simulateur de statut + cockpit jouable (mode Sprint finissable). Rappel noté en P1 :
+bump recharts v2 → v3 avant la première UI de graphiques.

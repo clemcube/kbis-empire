@@ -63,6 +63,117 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
   linéaires sans capitalisation ; le plafonnement d'un délai négocié illégal est silencieux
   (pas d'amende administrative modélisée).
 
+## Précisions moteur (P2) — trésorerie, BFR, prêts (engine/finance/)
+
+- **Jour URSSAF** : `LEGAL_FR_2026.echeancesSociales.jourUrssaf` (= 5, `// APPROX`) — le jour
+  légal d'exigibilité URSSAF/DSN est le 5 ou le 15 selon l'effectif et la périodicité de paie ;
+  le 5 est retenu sans différenciation.
+- **Jours de convention de jeu** (pas des dates légales) : loyer + charges fixes le 1er,
+  mensualités de prêt le 10, pénalités le 25, salaires + rémunération du fondateur le 28,
+  assurance annuelle payée en janvier. Les dates LÉGALES (acomptes IS le 15 des mois 3/6/9/12,
+  CFE le 15/12, TVA le 20) sont lues depuis `LEGAL_FR_2026`.
+- **Charges sociales « du mois précédent »** : calculées sur l'effectif COURANT (APPROX effectif
+  stable d'un mois sur l'autre) ; au mois 1 elles portent donc sur l'effectif initial.
+- **SARL** : gérance majoritaire supposée en actes I-II → fondateur traité en TNS.
+- **Cotisations TNS mensuelles** : lissage rému × 12 → total ÷ 12, sans régularisation N+1 ;
+  à rémunération nulle, la cotisation minimale annuelle s'applique (÷ 12).
+- **Assimilé salarié** : rému stockée = net versé, cotisations = net × `chargesSurNetDefaut`
+  (paramètre APPROX de A5) ; 0 rému = 0 cotisation.
+- **Apprenti** : charges URSSAF = cotisations salariales (au-delà du plafond d'exonération)
+  + courbe patronale générale ; l'aide à l'embauche n'apparaît pas dans l'échéancier
+  (c'est un encaissement, géré par la boucle de jeu).
+- **TVA réel normal** : crédit de TVA (déductible > collectée) non reporté — échéance omise,
+  pas de créance sur l'État. Solde annuel du réel simplifié et solde d'IS (4 mois après
+  clôture) non émis par `echeancesDuMois` — à brancher dans le turnResolver.
+- **Encaissements clients** : mois de 30 jours (retard += 30 j/tour) ; pénalités de retard
+  assises sur le TTC ; probabilité de retard par segment, défaut 0,1 (design) si segment
+  introuvable ; `totalTTC` = total encaissé du mois, pénalités incluses.
+- **BFR** : fournisseurs payés comptant en P2 (APPROX) → BFR = stocks + créances clients TTC,
+  sans dettes fournisseurs ni dettes fiscales/sociales courantes.
+- **Projection de trésorerie** : naïve — flux net moyen des 3 derniers rapports appliqué n fois.
+- **Prêts** : ratio prudentiel d'octroi montant ≤ 1,5 × CA annualisé (`// APPROX` design, pas
+  une règle légale) ; un seul prêt bancaire à la fois ; prêt d'honneur borné aux 1 000-90 000 €
+  légaux et taux 0 ; taux bancaire par défaut = milieu de la fourchette légale 3,5-4,5 %.
+
+## Précisions moteur (P2) — événements (engine/events/ + data/events.ts)
+
+- **Acte dérivé de l'effectif** : < 10 salariés → acte 1, sinon acte 2 (approximation P2,
+  seuil de design `TIRAGE_EVENEMENTS.seuilEffectifActe2`) — remplacé par la vraie progression
+  d'actes dès qu'elle existera.
+- **Redressements (contrôles URSSAF/fiscal)** : majoration unique « manquement délibéré » 40 %
+  + intérêts `interetRetardMensuel` × 12 mois `// APPROX` (ancienneté moyenne des sommes
+  éludées) ; pas de distinction retard simple / manœuvres frauduleuses selon l'historique.
+- **CA dissimulé** : cotisations éludées estimées au taux micro-social de la catégorie
+  (proxy SERVICES_BIC hors micro) ; TVA éludée au taux de vente courant, montant traité
+  comme du HT — `// APPROX`.
+- **Contrôle fiscal** : impôt éludé sur le CA dissimulé approximé au taux normal d'IS quel
+  que soit le régime réel d'imposition (`// APPROX`).
+- **CLIENT_RETARD** : conversion 30 jours ≈ 1 mois de jeu (granularité mensuelle) ; factures
+  visées choisies par le RNG parmi les impayées.
+- **TRESO_DELTA_PCT_CA_ANNUEL** : assis sur le CA facturé de l'année en cours, à défaut N-1.
+- **Archétypes ↔ événements** : les `tags.archetypes` des événements utilisent les clés réelles
+  de `ARCHETYPES` (cohérence garantie par `tests/data/coherence.test.ts`). Les ids d'événements
+  historiques `freelance-dev-*` sont conservés (ids stables) et retagués vers `conseil-b2b`,
+  `saas-b2b` et `studio-jeu-video`.
+- **Gratification de stage** : `LEGAL_FR_2026.salaries.gratificationStageMensuelle`
+  (= 660 €/mois, `// APPROX` — 4,35 €/h × 151,67 h, minimum légal 2026).
+
+## Précisions moteur (P2) — boucle mensuelle, score, saves (engine/sim/, store/, scripts/)
+
+- **Sortie du régime micro** : `LEGAL_FR_2026.micro.sortieRegimeApresAnneesDepassement` (= 2) —
+  deux années civiles consécutives de dépassement du plafond. La bascule se fait en EI au réel
+  (IR), la catégorie micro est conservée à titre descriptif (nature d'activité, franchise TVA).
+- **Cessation des paiements & liquidation** (paramètres de design `SIM_DESIGN`,
+  `src/data/archetypes.ts`) : les 45 j de déclaration + ouverture de la procédure sont ramenés
+  à la granularité mensuelle. Deux portes d'entrée en cessation : trésorerie sous le découvert
+  autorisé, ou **assignation des créanciers publics** après
+  `moisImpayesFiscauxAvantAssignation` (= 3) mois consécutifs avec au moins une échéance
+  URSSAF/TVA/IS/CFE impayée (même trésorerie positive). La liquidation tombe après
+  `moisCessationAvantLJ` (= 2) mois de cessation ininterrompue SI la situation reste
+  insoutenable : sous l'eau, ou encours de pénalités reportées >
+  `encoursPenalitesEnMoisDeCharges` (= 3) × (loyer + coûts fixes + salaires nets). La cessation
+  se lève seulement quand trésorerie, impayés fiscaux et encours de pénalités sont tous
+  redressés.
+- **Boule de neige des impayés** : chaque report d'une PENALITE impayée ré-applique la
+  majoration de retard déclaratif (`controles.majorationRetardDeclaratif`) — approximation :
+  la majoration légale unique devient composée mensuellement, en tenant lieu aussi des
+  intérêts de retard (0,20 %/mois réels non modélisés séparément dans l'échéancier).
+- **Radiation** : score de légalité à 0 ⇒ game over `RADIATION` (interdiction de gérer —
+  `controles.travailDissimule.interdictionDeGerer`). L'érosion vient des impayés
+  (−2 par échéance impayée, chaque ligne de pénalité reportée comptant chaque mois) : la
+  radiation est donc la mort dominante des spirales d'impayés, avant même la liquidation.
+- **Équilibrage observé (simulate 100×60)** : la survie médiane tous archétypes tient les
+  bornes (DECOUVERTE 100 %, REALISTE 99 %, CAUCHEMAR 96 % avec morts réelles), mais
+  `marketplace-services` meurt PLUS en DECOUVERTE (33 %) qu'en CAUCHEMAR (100 %) : la demande
+  dopée pousse la politique du bot à sur-embaucher des salariés structurellement déficitaires
+  (coût employeur > marge produite par salarié), spirale d'impayés → radiation. Même schéma
+  atténué pour `studio-jeu-video` et `saas-b2b`. À traiter en P9 (politique d'embauche du bot
+  sensible au coût chargé, et/ou recalibrage `capaciteUnitesParSalarie` × marge de ces
+  archétypes).
+- **Licenciement** : indemnités de licenciement / préavis non modélisés en P2.
+- **Octroi de prêt** : CA annualisé estimé par la banque = dernier mois encaissé × 12.
+- **Solde d'IS** : l'IS de l'exercice clos est provisionné dans `isN1` et décaissé via les
+  quatre acomptes de l'année suivante — pas de ligne « solde IS » distincte en P2.
+- **TVA déductible** : estimée sur les coûts variables au taux normal (nulle en franchise).
+- **Résultat fiscal approché** : CA facturé − coûts variables − marketing − charges
+  d'exploitation DUES (même impayées) − intérêts d'emprunt ; les flux exceptionnels
+  d'événements ne sont pas retraités.
+- **Bascule de franchise TVA** : la TVA ne s'applique qu'aux facturations des mois suivants
+  (pas de rétroaction sur les factures du mois de bascule) ; date de franchissement du seuil
+  majoré conventionnellement fixée au 15 du mois.
+- **Carnet de commandes** : suit le mix segments de la demande du mois, plafonné à 3 mois de
+  capacité (demande excédentaire perdue avec alerte).
+- **Score V1** : multiple de valorisation design 4 × EBITDA annuel estimé (annualisation du
+  résultat cumulé de l'année en cours) ; en janvier, le cumul reflète l'année civile clôturée.
+- **Saves (IndexedDB)** : validation structurelle superficielle au chargement (présence des
+  clés racines uniquement), pas de schéma complet.
+- **simulate (headless)** : la politique n'utilise que des fenêtres ≤ 12 mois d'historique ;
+  capacité estimée avec la même formule que le moteur (dupliquée côté script).
+- **Taux de TVA par archétype** : taux unique par archétype `// APPROX` — restauration à 10 %
+  (alcool à 20 % non ventilé), travaux logement > 2 ans à 10 % (neuf non ventilé), alimentaire
+  à 5,5 % (snacking à 10 % non ventilé), rénovation énergétique à 20 % (taux réduit particuliers
+  non ventilé) ; le micro-BA agricole est modélisé comme micro-BIC ventes.
+
 ## Périmètre
 
 - Année légale figée : 2026 (pas d'évolution des barèmes en cours de partie, sauf trajectoires
