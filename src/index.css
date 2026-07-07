@@ -1,1 +1,125 @@
+/* KBIS : EMPIRE — charte « La paperasse française, gamifiée ».
+   Palette officielle : Papier #F2F1EC, Encre #1B1B22, Bleu Marianne #000091,
+   Rouge tampon #E1000F, Surligneur #FFD500, Encre de nuit #0E0E14.
+   Typos : Bricolage Grotesque (display), Public Sans (corps), IBM Plex Mono (chiffres).
+   Aucune valeur légale ici : ce fichier ne porte que de l'apparence (règles R1/R2). */
+
 @import 'tailwindcss';
+
+/* Le mode sombre est piloté par la classe .dark posée sur <html> (sombre par défaut). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-papier: #f2f1ec;
+  --color-encre: #1b1b22;
+  --color-marianne: #000091;
+  --color-tampon: #e1000f;
+  --color-surligneur: #ffd500;
+  --color-nuit: #0e0e14;
+  /* Vert « dossier conforme » — extension de design pour les états validés (contraste AA sur blanc). */
+  --color-valide: #1e7a46;
+
+  --font-display: 'Bricolage Grotesque', 'Public Sans', system-ui, sans-serif;
+  --font-corps: 'Public Sans', system-ui, sans-serif;
+  --font-chiffres: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', monospace;
+}
+
+/* Jetons sémantiques : ils basculent avec le mode, les utilitaires Tailwind les suivent. */
+@theme inline {
+  --color-fond: var(--fond);
+  --color-texte: var(--texte);
+  --color-carte: var(--carte);
+  --color-trait: var(--trait);
+  --color-ombre: var(--ombre);
+}
+
+:root {
+  --fond: var(--color-papier);
+  --texte: var(--color-encre);
+  --carte: #ffffff;
+  --trait: #5a5a63;
+  --ombre: var(--color-encre);
+  color-scheme: light;
+}
+
+.dark {
+  --fond: var(--color-nuit);
+  --texte: var(--color-papier);
+  --carte: var(--color-encre);
+  --trait: #8f8f99;
+  --ombre: #000000;
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--fond);
+  color: var(--texte);
+  font-family: var(--font-corps);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Signature du guichet : tout focus clavier passe au surligneur fluo. */
+:focus-visible {
+  outline: 3px solid var(--color-surligneur);
+  outline-offset: 2px;
+}
+
+/* Chiffres administratifs : monospace tabulaire, alignement garanti dans les colonnes. */
+.chiffres {
+  font-family: var(--font-chiffres);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Libellé de cadre Cerfa : petites capitales espacées. */
+.libelle-cerfa {
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.08em;
+}
+
+/* Objet de courrier passé au surligneur (trait épais sous la ligne de base). */
+.surligne {
+  text-decoration-line: underline;
+  text-decoration-color: var(--color-surligneur);
+  text-decoration-thickness: 0.38em;
+  text-underline-offset: -0.12em;
+  text-decoration-skip-ink: none;
+}
+
+/* Étoile de réputation : liseré couleur d'encre pour rester lisible sur papier comme de nuit. */
+.etoile {
+  -webkit-text-stroke: 1px var(--texte);
+  paint-order: stroke fill;
+}
+
+/* Tampon encreur : la frappe — arrive en grand, tourné, et s'écrase sur le document. */
+@keyframes tampon-frappe {
+  from {
+    opacity: 0;
+    transform: rotate(-8deg) scale(1.4);
+  }
+  60% {
+    opacity: 1;
+    transform: rotate(-8deg) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-8deg) scale(1);
+  }
+}
+
+.tampon-anime {
+  animation: tampon-frappe 400ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tampon-anime {
+    animation: none;
+  }
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
