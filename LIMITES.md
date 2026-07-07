@@ -38,6 +38,31 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
   (IS moyens, charges moyennes, retenues conventionnelles, volatilités de change, bornes de prix
   de transfert, intensités carbone CBAM).
 
+## Précisions moteur (P1) — comportements aux bornes et simplifications
+
+- **micro-social** : le flag `acre` s'applique à tout le CA passé à `calcMicroSocial` — c'est la
+  boucle de jeu qui découpe la période d'exonération (4 trimestres). Modalités d'option du
+  versement libératoire (date limite 30/09, majoration par demi-part) non modélisées.
+- **franchise TVA** : la bascule immédiate exige que l'appelant fournisse la date de
+  franchissement du seuil majoré (contrat annexe B/T6). Comparaisons strictes aux seuils :
+  CA exactement égal au seuil = franchise maintenue. CA12/solde du réel simplifié non modélisés.
+- **IS** : montant de chaque acompte = IS N-1 / nombre d'échéances (4 dates ⇒ 25 %).
+- **IR** : CEHR et contribution différentielle hauts revenus non modélisées.
+- **dividendes au barème** : TMI unique fourni en entrée (pas de recalcul du barème complet) ;
+  mode BAREME sans TMI ⇒ 0 % IR (prélèvements sociaux seuls).
+- **CFE** : l'exonération CA ≤ 5 000 € prime sur la réduction de première année ; pas de prorata
+  temporis.
+- **TNS** : la CSG est assise sur les cotisations après réduction ACRE (l'exonération réduit donc
+  la CSG — simplification) ; cotisation minimale globale unique, pas de minimales par branche.
+- **coût employeur** : courbe patronale unique quelle que soit la taille (pas de FNAL/versement
+  mobilité différenciés — versement mobilité arrive avec les seuils P4) ; apprenti : pas
+  d'exonération patronale spécifique (courbe générale appliquée).
+- **ARCE** : deux versements égaux, sans la déduction de 3 % retraite complémentaire ni le
+  décalage de 6 mois du second versement. **ARE cumul** : pas de plafond au salaire de référence.
+- **pénalités de retard** : indemnité forfaitaire renvoyée dès j ≥ 0 (contrat T10) ; intérêts
+  linéaires sans capitalisation ; le plafonnement d'un délai négocié illégal est silencieux
+  (pas d'amende administrative modélisée).
+
 ## Périmètre
 
 - Année légale figée : 2026 (pas d'évolution des barèmes en cours de partie, sauf trajectoires
