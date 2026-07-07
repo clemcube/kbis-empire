@@ -67,6 +67,8 @@ export const LEGAL_FR_2026 = {
     penaliteDeclarationManquantePctPMSS: 0.015, // 1,5 % du PMSS ≈ 60 €
     compteDedieSeuilCA: 10_000, // compte dédié si CA > 10 k€ deux années de suite
     compteDedieAnneesConsecutives: 2,
+    // Sortie du régime micro après deux années civiles CONSÉCUTIVES de dépassement du plafond.
+    sortieRegimeApresAnneesDepassement: 2,
   },
 
   // ————————————————————————————————— A2. TVA —————————————————————————————————
@@ -227,6 +229,7 @@ export const LEGAL_FR_2026 = {
       exoCotisSalarialesPlafondPctSmic: 0.5, // LFSS 2026
     },
     heuresSupp: { deductionPatronaleParHeure: 1.5, effectifMax: 20, majorationDefaut: 0.25 },
+    gratificationStageMensuelle: 660, // APPROX — 4,35 €/h × 151,67 h (minimum légal 2026)
     cdd: { primePrecarite: 0.10 },
     interim: { coefMin: 1.8, coefMax: 2.2, coefDefaut: 2.0 }, // APPROX défaut
     ruptureConventionnelle: { contributionPatronaleSurIndemnite: 0.40 },
@@ -262,6 +265,9 @@ export const LEGAL_FR_2026 = {
     acompteBatimentPct: 0.30,
     b2cComptant: true,
   },
+
+  // ————————————————————————————————— Échéances sociales —————————————————————————————————
+  echeancesSociales: { jourUrssaf: 5 }, // APPROX — 5 ou 15 selon effectif et périodicité de paie
 
   // ————————————————————————————————— A9. Contrôles & sanctions —————————————————————————————————
   controles: {

@@ -1,0 +1,1738 @@
+// ÉVÉNEMENTS DES ACTES I-II — courriers, Cerfa et dépêches, ton administratif pince-sans-rire.
+// Fichier de DONNÉES : les montants d'effets sont des paramètres de design (règle R1) ;
+// toute valeur LÉGALE est référencée depuis LEGAL_FR_2026, jamais recopiée en dur.
+// Le pool montera à 200+ en P8 — les ids sont STABLES et ne doivent jamais être renommés.
+
+import { LEGAL_FR_2026 } from './legalFR2026'
+import type { EvenementDef } from '../engine/events/eventEngine'
+
+// ————————————————————————————————— Paramètres de design du tirage —————————————————————————————————
+
+/** Distribution du nombre d'événements tirés par mois (le reste de la masse → deux événements). */
+export const TIRAGE_EVENEMENTS = {
+  /** P2 — acte dérivé de l'effectif : < 10 salariés → acte 1, sinon acte 2. */
+  seuilEffectifActe2: 10,
+  probaZero: 0.45,
+  probaUn: 0.4,
+  maxParMois: 2,
+} as const
+
+// Les ids de tags.archetypes sont les clés RÉELLES de ARCHETYPES (src/data/archetypes.ts) —
+// cohérence garantie par tests/data/coherence.test.ts.
+
+const GRATIFICATION_STAGE_MENSUELLE = LEGAL_FR_2026.salaries.gratificationStageMensuelle
+
+// Design — nombre de factures estimées non conformes le premier mois de la réforme
+// (l'amende unitaire, elle, vient de LEGAL_FR_2026.tva.facturationElectronique).
+const FACTURES_NON_CONFORMES_ESTIMEES = 6
+
+const FACTURATION_ELECTRONIQUE = LEGAL_FR_2026.tva.facturationElectronique
+const TAXE_COLIS = LEGAL_FR_2026.taxePetitsColis
+
+// ————————————————————————————————— Pool actes I-II —————————————————————————————————
+
+export const EVENTS_ACTES_1_2: EvenementDef[] = [
+  // ————— Administrations, contrôles & tentations —————
+  {
+    id: 'ctrl-urssaf',
+    titre: `Avis de contrôle URSSAF`,
+    expediteur: `URSSAF — Direction du contrôle et du recouvrement`,
+    corps: `Madame, Monsieur, en application des articles R. 243-59 et suivants du code de la sécurité sociale, un inspecteur du recouvrement se présentera dans vos locaux afin de vérifier l'application de la législation sociale. Vous voudrez bien tenir à sa disposition l'intégralité de vos documents comptables et sociaux, classés par ordre chronologique. L'URSSAF vous remercie de votre coopération.`,
+    tags: { actes: [1, 2] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Préparer les classeurs et accueillir l'inspecteur avec du café`,
+        effets: [{ type: 'CONTROLE_URSSAF' }],
+      },
+      {
+        libelle: `Égarer opportunément certaines pièces`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -5 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+          { type: 'CONTROLE_URSSAF' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'ctrl-fiscal',
+    titre: `Avis de vérification de comptabilité`,
+    expediteur: `DGFiP — Service de contrôle fiscal`,
+    corps: `Madame, Monsieur, nous vous informons qu'une vérification de comptabilité sera engagée à l'égard de votre entreprise, conformément aux dispositions du livre des procédures fiscales. Vous disposez de la faculté de vous faire assister du conseil de votre choix. La Direction générale des Finances publiques vous remercie de votre coopération.`,
+    tags: { actes: [1, 2] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Accueillir le vérificateur, expert-comptable à vos côtés`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Honoraires d'assistance au contrôle fiscal`, montant: 600 },
+          { type: 'CONTROLE_FISCAL' },
+        ],
+      },
+      {
+        libelle: `Y aller seul, en toute confiance`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: -3 }, { type: 'CONTROLE_FISCAL' }],
+      },
+    ],
+  },
+  {
+    id: 'facturation-electronique',
+    titre: `Généralisation de la facturation électronique`,
+    expediteur: `DGFiP — Mission facturation électronique`,
+    corps: `Madame, Monsieur, à compter du 1er septembre 2026, toute entreprise établie en France doit être en mesure de recevoir des factures électroniques via une plateforme agréée. Le défaut de conformité est passible d'une amende de ${FACTURATION_ELECTRONIQUE.amendeParFacture} € par facture, dans la limite de ${FACTURATION_ELECTRONIQUE.plafondAmendeAnnuel} € par an. La Direction générale des Finances publiques vous remercie de votre coopération.`,
+    tags: { actes: [1, 2], dateExacte: '2026-09' },
+    poids: 1,
+    unique: true,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Souscrire à une plateforme de dématérialisation partenaire`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Abonnement plateforme de dématérialisation`, montant: 240 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Attendre que ça se tasse, comme pour le prélèvement à la source`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -5 },
+          {
+            type: 'DEPENSE',
+            libelle: `Amendes — factures électroniques non conformes`,
+            montant: FACTURATION_ELECTRONIQUE.amendeParFacture * FACTURES_NON_CONFORMES_ESTIMEES,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'denonciation-concurrent',
+    titre: `Signalement reçu par nos services`,
+    expediteur: `DGFiP — Cellule de traitement des signalements`,
+    corps: `Madame, Monsieur, nos services ont été rendus destinataires d'un signalement émanant d'un tiers, portant sur des pratiques dont la régularité mériterait, selon son auteur, un examen attentif. Sans préjuger de la sincérité dudit tiers, qui exerce semble-t-il la même activité que vous à moins de quatre cents mètres, une vérification sera diligentée. La Direction générale des Finances publiques vous remercie de votre coopération.`,
+    tags: { actes: [1, 2], scoreLegaliteMax: 70 },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      { libelle: `Laisser la procédure suivre son cours`, effets: [{ type: 'CONTROLE_FISCAL' }] },
+      {
+        libelle: `Mandater un avocat fiscaliste et remettre le dossier au propre`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Honoraires d'avocat fiscaliste`, montant: 1200 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+          { type: 'CONTROLE_FISCAL' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'client-au-black',
+    titre: `Une proposition « qui arrange tout le monde »`,
+    expediteur: `Un client pragmatique, rencontré sur le terrain`,
+    corps: `Le client examine votre devis, hoche la tête, puis propose « un arrangement » : règlement en espèces, sans facture, « comme ça tout le monde y gagne ». Il précise que son cousin procède toujours ainsi et n'a jamais eu d'ennuis. Le cousin n'a pas laissé de coordonnées.`,
+    tags: { actes: [1, 2] },
+    poids: 8,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Accepter l'enveloppe`,
+        effets: [
+          { type: 'CA_DISSIMULE', montant: 900 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -8 },
+        ],
+      },
+      {
+        libelle: `Refuser et établir une facture en bonne et due forme`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'ami-comptable-tva',
+    titre: `Le conseil fiscal du repas de famille`,
+    expediteur: `Votre beau-frère, conseiller fiscal non diplômé`,
+    corps: `Au dessert, votre beau-frère explique qu'il « suffit de décaler un peu la TVA » pour améliorer la trésorerie, et que « tout le monde fait ça ». Il cite l'exemple d'un ami dont l'entreprise s'est d'ailleurs, précise-t-il plus tard, arrêtée en 2023 pour des raisons indépendantes de sa volonté.`,
+    tags: { actes: [1, 2], regimesTVA: ['REEL_SIMPLIFIE', 'REEL_NORMAL'] },
+    poids: 5,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Suivre le conseil familial`,
+        effets: [
+          { type: 'TRESO_DELTA', montant: 1200 },
+          { type: 'TVA_ELUDEE', montant: 1200 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -8 },
+        ],
+      },
+      {
+        libelle: `Resservir du gratin et changer de sujet`,
+        effets: [{ type: 'SCORE_LEGALITE_DELTA', delta: 1 }],
+      },
+    ],
+  },
+  {
+    id: 'courrier-registre-arnaque',
+    titre: `Facture d'inscription au « Registre Central du Commerce »`,
+    expediteur: `« Registre Central du Commerce et de l'Activité » — boîte postale à l'étranger`,
+    corps: `Vous êtes invité à régler sous huitaine la somme de 297 € au titre de votre « inscription annuelle obligatoire » au Registre Central du Commerce et de l'Activité. Le document, orné d'une Marianne légèrement floue, précise en corps 6 qu'il s'agit d'une offre commerciale sans caractère obligatoire.`,
+    tags: { actes: [1, 2] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Payer pour être tranquille`,
+        effets: [{ type: 'DEPENSE', libelle: `Inscription à un registre dépourvu d'existence légale`, montant: 297 }],
+      },
+      {
+        libelle: `Recycler le courrier avec les papiers gras`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: 1 }],
+      },
+    ],
+  },
+  {
+    id: 'enquete-insee',
+    titre: `Enquête statistique obligatoire`,
+    expediteur: `INSEE — Direction des statistiques d'entreprises`,
+    corps: `Madame, Monsieur, votre entreprise a été sélectionnée pour l'enquête annuelle sur l'activité des petites unités légales. Votre réponse est obligatoire en vertu de la loi n° 51-711 du 7 juin 1951 ; l'absence de réponse est passible d'une amende. L'INSEE vous remercie de votre précieuse contribution à la statistique publique.`,
+    tags: { actes: [1, 2] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      { libelle: `Remplir consciencieusement les quatorze rubriques`, effets: [{ type: 'ENERGIE_DELTA', delta: -4 }] },
+      { libelle: `Classer verticalement`, effets: [{ type: 'SCORE_LEGALITE_DELTA', delta: -2 }] },
+    ],
+  },
+  {
+    id: 'remboursement-credit-impot',
+    titre: `Excédent de versement constaté en votre faveur`,
+    expediteur: `DGFiP — Service des impôts des entreprises`,
+    corps: `Madame, Monsieur, après instruction de votre dossier, il apparaît qu'un excédent de versement a été constaté en votre faveur. Le remboursement interviendra sur le compte bancaire connu de nos services, sans démarche de votre part — situation suffisamment rare pour être notifiée par courrier dédié. La Direction générale des Finances publiques vous remercie de votre coopération.`,
+    tags: { actes: [1, 2] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      { libelle: `Encaisser sans poser de questions`, effets: [{ type: 'TRESO_DELTA_PCT_CA_ANNUEL', pct: 0.01 }] },
+      {
+        libelle: `Vérifier trois fois, puis encaisser`,
+        effets: [
+          { type: 'TRESO_DELTA_PCT_CA_ANNUEL', pct: 0.01 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'attestation-vigilance',
+    titre: `Pièce manquante : attestation de vigilance`,
+    expediteur: `Service achats d'un donneur d'ordre important`,
+    corps: `Dans le cadre de son processus de référencement fournisseurs, notre service achats vous prie de bien vouloir transmettre votre attestation de vigilance URSSAF de moins de six mois, faute de quoi votre dossier sera classé sans suite. Le contrat, lui, attend votre pièce jointe.`,
+    tags: { actes: [1, 2] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Télécharger l'attestation — vous êtes à jour`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: 1 },
+          { type: 'DEMANDE_MULT', facteur: 1.05, moisDuree: 3 },
+        ],
+      },
+      {
+        libelle: `Retoucher un vieux PDF qui fera l'affaire`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -10 },
+          { type: 'DEMANDE_MULT', facteur: 1.05, moisDuree: 3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'rgpd-mise-en-conformite',
+    titre: `Rappel de vos obligations « Informatique et libertés »`,
+    expediteur: `CNIL — Campagne de sensibilisation des TPE-PME`,
+    corps: `La CNIL vous rappelle que tout organisme traitant des données personnelles doit tenir un registre des traitements et informer ses clients de leurs droits. Le guide joint, intitulé « Le RGPD en toute sérénité », compte quatre-vingt-quatre pages.`,
+    tags: { actes: [1, 2] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Se mettre en conformité avec méthode`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Mise en conformité RGPD`, montant: 350 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Copier-coller une politique de confidentialité trouvée en ligne`,
+        effets: [{ type: 'SCORE_LEGALITE_DELTA', delta: -3 }],
+      },
+    ],
+  },
+
+  // ————— Clients & marché —————
+  {
+    id: 'client-mauvais-payeur',
+    titre: `Votre facture est « en cours de circuit de validation »`,
+    expediteur: `Service comptabilité de votre plus gros client`,
+    corps: `Nous accusons réception de votre facture, actuellement en cours de circuit de validation. Le circuit comporte plusieurs étapes, dont certaines sont elles-mêmes en cours de validation. Aucune date prévisionnelle de règlement ne peut vous être communiquée à ce stade.`,
+    tags: { actes: [1, 2] },
+    poids: 9,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Attendre en relisant les conditions générales`,
+        effets: [{ type: 'CLIENT_RETARD', ratioFactures: 0.4, joursRetard: 30 }],
+      },
+      {
+        libelle: `Envoyer une relance ferme, pénalités à l'appui`,
+        effets: [
+          { type: 'CLIENT_RETARD', ratioFactures: 0.2, joursRetard: 30 },
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'grand-compte-60-jours',
+    titre: `Évolution de notre politique fournisseurs`,
+    expediteur: `Direction des achats groupe`,
+    corps: `Nous vous informons que notre politique fournisseurs évolue : l'ensemble des règlements sera désormais effectué à soixante jours fin de mois, calendrier que notre direction financière qualifie d'« optimisé ». Nous vous remercions de votre compréhension, qui n'est pas optionnelle.`,
+    tags: { actes: [1, 2] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      { libelle: `S'incliner`, effets: [{ type: 'CLIENT_RETARD', ratioFactures: 0.5, joursRetard: 60 }] },
+      {
+        libelle: `Négocier un acompte à la commande`,
+        effets: [
+          { type: 'CLIENT_RETARD', ratioFactures: 0.3, joursRetard: 60 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'avis-google-positif',
+    titre: `Nouvel avis 5 étoiles sur votre fiche`,
+    expediteur: `Google Business Profile — notification automatique`,
+    corps: `Un nouvel avis 5 étoiles vient d'être publié sur votre fiche : « Équipe formidable, travail impeccable, je recommande les yeux fermés. » L'algorithme, sensible à l'enthousiasme, améliore votre visibilité locale.`,
+    tags: { actes: [1, 2] },
+    poids: 8,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Répondre avec une gratitude mesurée`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: 0.3 },
+          { type: 'DEMANDE_MULT', facteur: 1.05, moisDuree: 2 },
+        ],
+      },
+      {
+        libelle: `Encadrer la capture d'écran au-dessus du bureau`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: 0.2 },
+          { type: 'ENERGIE_DELTA', delta: 2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'avis-google-negatif',
+    titre: `Nouvel avis 1 étoile sur votre fiche`,
+    expediteur: `Google Business Profile — notification automatique`,
+    corps: `Un avis 1 étoile vient d'être publié : « Très déçu. Je ne recommande pas. » Le profil de l'auteur comporte deux autres avis, tous deux négatifs, dont un visant une préfecture. L'algorithme, hélas, ne juge pas la vraisemblance.`,
+    tags: { actes: [1, 2] },
+    poids: 8,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Répondre avec un calme olympien`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+      {
+        libelle: `Acheter vingt faux avis positifs`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -6 },
+        ],
+      },
+      {
+        libelle: `Répondre à chaud à 23 h 47`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: -0.4 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'article-presse-locale',
+    titre: `Demande d'interview — série d'été`,
+    expediteur: `La rédaction du quotidien départemental`,
+    corps: `Notre journal prépare une série d'été sur « celles et ceux qui font vivre le territoire » et souhaiterait vous consacrer un portrait, photo à l'appui. Le photographe est disponible mardi, de préférence avant la pluie.`,
+    tags: { actes: [1, 2] },
+    poids: 5,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Accorder l'interview`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: 0.4 },
+          { type: 'DEMANDE_MULT', facteur: 1.1, moisDuree: 3 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+      { libelle: `Décliner modestement`, effets: [{ type: 'ENERGIE_DELTA', delta: 1 }] },
+    ],
+  },
+  {
+    id: 'salon-professionnel',
+    titre: `Invitation — salon régional des entreprises`,
+    expediteur: `Comité d'organisation du salon régional des entreprises`,
+    corps: `Le salon régional ouvrira ses portes le mois prochain au parc des expositions, hall B, entre le stand de la mutuelle et la machine à café. Les exposants de l'an passé déclarent, dans notre enquête de satisfaction, un taux de recommandation de 87 %, chiffre que nous imprimons en gros.`,
+    tags: { actes: [1, 2] },
+    poids: 6,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Réserver un stand`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Stand au salon professionnel régional`, montant: 900 },
+          { type: 'DEMANDE_MULT', facteur: 1.12, moisDuree: 4 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Arpenter les allées en badge visiteur`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Entrée visiteur au salon professionnel`, montant: 45 },
+          { type: 'DEMANDE_MULT', facteur: 1.03, moisDuree: 2 },
+        ],
+      },
+      { libelle: `Rester au bureau`, effets: [{ type: 'ENERGIE_DELTA', delta: 1 }] },
+    ],
+  },
+  {
+    id: 'bouche-a-oreille',
+    titre: `Recommandation en chaîne`,
+    expediteur: `Un client enthousiaste, en copie de tout son carnet d'adresses`,
+    corps: `Un client conquis vous a chaudement recommandé auprès de son réseau, de sa belle-famille et d'un groupe de discussion dont l'objet initial était le covoiturage. Les demandes de renseignements affluent.`,
+    tags: { actes: [1, 2] },
+    poids: 7,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Offrir un geste commercial au prescripteur`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Geste commercial de remerciement`, montant: 60 },
+          { type: 'DEMANDE_MULT', facteur: 1.15, moisDuree: 3 },
+        ],
+      },
+      { libelle: `Laisser la magie opérer`, effets: [{ type: 'DEMANDE_MULT', facteur: 1.08, moisDuree: 2 }] },
+    ],
+  },
+  {
+    id: 'client-exigeant-remise',
+    titre: `« Très intéressé », sous conditions`,
+    expediteur: `Un prospect important, calculette en main`,
+    corps: `Le prospect se déclare « très intéressé » par votre offre, sous réserve d'une remise de 20 %, d'un délai raccourci et d'un interlocuteur joignable le dimanche. Il précise que votre concurrent, lui, a déjà dit oui — information invérifiable.`,
+    tags: { actes: [1, 2] },
+    poids: 6,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Accorder la remise`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 1.15, moisDuree: 3 },
+          { type: 'COUT_MULT', facteur: 1.08, moisDuree: 3 },
+        ],
+      },
+      {
+        libelle: `Refuser poliment en valorisant la qualité`,
+        effets: [{ type: 'REPUTATION_DELTA', delta: 0.1 }],
+      },
+    ],
+  },
+  {
+    id: 'cadeau-client',
+    titre: `Panier garni et mot manuscrit`,
+    expediteur: `Un client reconnaissant`,
+    corps: `Un client satisfait dépose à votre attention un panier garni accompagné d'un mot manuscrit : « Merci pour tout, vous m'avez sauvé la mise. » Le saucisson est de qualité supérieure ; le mot, davantage encore.`,
+    tags: { actes: [1, 2] },
+    poids: 5,
+    unique: false,
+    negatif: false,
+    choix: [
+      { libelle: `Accepter avec émotion`, effets: [{ type: 'ENERGIE_DELTA', delta: 6 }] },
+      {
+        libelle: `Partager avec l'équipe`,
+        effets: [
+          { type: 'ENERGIE_DELTA', delta: 4 },
+          { type: 'REPUTATION_DELTA', delta: 0.2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'influenceur-local',
+    titre: `Proposition de partenariat rémunéré`,
+    expediteur: `Créateur de contenu local — 12 400 abonnés`,
+    corps: `Un créateur de contenu suivi par 12 400 abonnés propose de « mettre en avant votre univers » moyennant rémunération ou, à défaut, un défraiement en nature. Son dernier partenariat concernait une pizzeria, dont la file d'attente fait désormais le tour du rond-point.`,
+    tags: { actes: [1, 2] },
+    poids: 5,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Signer le partenariat`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Partenariat créateur de contenu`, montant: 400 },
+          { type: 'DEMANDE_MULT', facteur: 1.1, moisDuree: 2 },
+        ],
+      },
+      {
+        libelle: `Proposer un échange en nature`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Dotation produit — partenariat`, montant: 80 },
+          { type: 'DEMANDE_MULT', facteur: 1.05, moisDuree: 2 },
+        ],
+      },
+      { libelle: `Décliner l'aventure`, effets: [{ type: 'ENERGIE_DELTA', delta: 1 }] },
+    ],
+  },
+  {
+    id: 'concurrent-casse-prix',
+    titre: `Un nouvel entrant aux tarifs « agressifs »`,
+    expediteur: `La rumeur du marché`,
+    corps: `Un nouvel acteur vient de s'installer avec une politique tarifaire que la chambre consulaire qualifie pudiquement d'« agressive ». Ses prix défient toute concurrence, et accessoirement toute rentabilité ; en attendant, une partie de votre clientèle est allée voir.`,
+    tags: { actes: [1, 2] },
+    poids: 7,
+    unique: false,
+    negatif: true,
+    choix: [
+      { libelle: `Tenir vos prix et votre qualité`, effets: [{ type: 'DEMANDE_MULT', facteur: 0.9, moisDuree: 3 }] },
+      {
+        libelle: `Riposter par une promotion`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 0.95, moisDuree: 3 },
+          { type: 'COUT_MULT', facteur: 1.05, moisDuree: 3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'concurrent-ferme',
+    titre: `Liquidation judiciaire de votre concurrent direct`,
+    expediteur: `Greffe du tribunal de commerce — publication BODACC`,
+    corps: `Le BODACC publie ce jour la liquidation judiciaire de votre concurrent le plus direct. Sa clientèle, subitement disponible, erre à la recherche d'un nouveau fournisseur ; certains poussent déjà votre porte en demandant « si c'est pareil qu'en face ».`,
+    tags: { actes: [1, 2] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      { libelle: `Accueillir cette clientèle avec tact`, effets: [{ type: 'DEMANDE_MULT', facteur: 1.15, moisDuree: 4 }] },
+      {
+        libelle: `Racheter son matériel à la barre`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Rachat de matériel à la barre du tribunal`, montant: 1500 },
+          { type: 'DEMANDE_MULT', facteur: 1.2, moisDuree: 4 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'marche-noel',
+    titre: `Attribution d'un chalet au marché de Noël`,
+    expediteur: `Mairie — Service des festivités et de l'occupation du domaine public`,
+    corps: `La commune vous propose un chalet au marché de Noël, emplacement n° 12, entre le vin chaud et la tombola des pompiers. La redevance d'occupation du domaine public est due même en cas de blizzard, la magie de Noël ne s'étendant pas aux finances communales.`,
+    tags: { actes: [1, 2], archetypes: ['food-truck', 'boulangerie', 'e-commerce-niche'], dateExacte: '2026-12' },
+    poids: 1,
+    unique: true,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Réserver le chalet n° 12`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Redevance chalet — marché de Noël`, montant: 350 },
+          { type: 'DEMANDE_MULT', facteur: 1.2, moisDuree: 1 },
+        ],
+      },
+      { libelle: `Décliner l'invitation féerique`, effets: [{ type: 'ENERGIE_DELTA', delta: 1 }] },
+    ],
+  },
+
+  // ————— Opérations, locaux & fournisseurs —————
+  {
+    id: 'panne-equipement',
+    titre: `Défaillance de votre équipement principal`,
+    expediteur: `Votre équipement principal, par un claquement sec`,
+    corps: `Votre principal outil de production vient d'émettre un claquement sec suivi d'un silence définitif. Le technicien consulté par téléphone évoque, dans l'ordre : « la pièce qui lâche toujours », un délai indéterminé et un devis « qui va piquer ».`,
+    tags: { actes: [1, 2] },
+    poids: 8,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Réparation en urgence`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Réparation d'urgence de l'équipement`, montant: 800 },
+          { type: 'CAPACITE_MULT', facteur: 0.85, moisDuree: 1 },
+        ],
+      },
+      {
+        libelle: `Remplacer par du matériel neuf`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Remplacement de l'équipement principal`, montant: 2500 },
+          { type: 'CAPACITE_MULT', facteur: 0.9, moisDuree: 1 },
+          { type: 'CAPACITE_MULT', facteur: 1.05, moisDuree: 6 },
+        ],
+      },
+      {
+        libelle: `Bricoler avec du ruban adhésif armé`,
+        effets: [
+          { type: 'CAPACITE_MULT', facteur: 0.7, moisDuree: 2 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'degat-des-eaux',
+    titre: `Sinistre — dégât des eaux`,
+    expediteur: `Votre voisin du dessus, puis votre assureur`,
+    corps: `Une canalisation a cédé pendant le week-end ; l'eau, respectueuse de la gravité, a traversé le plafond pour se répandre sur votre zone de travail. L'assureur annonce l'ouverture d'un dossier, un expert « sous quinzaine » et une franchise « contractuelle ».`,
+    tags: { actes: [1, 2] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Assécher, déclarer, attendre l'expert`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Franchise et assèchement — dégât des eaux`, montant: 600 },
+          { type: 'CAPACITE_MULT', facteur: 0.8, moisDuree: 1 },
+        ],
+      },
+      {
+        libelle: `Tout refaire à neuf sans attendre`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Remise à neuf après dégât des eaux`, montant: 2200 },
+          { type: 'CAPACITE_MULT', facteur: 0.85, moisDuree: 1 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'vol-materiel',
+    titre: `Constat d'effraction et disparition de matériel`,
+    expediteur: `Commissariat de police — dépôt de plainte`,
+    corps: `Vous constatez à l'ouverture la disparition d'une partie de votre matériel, la serrure ayant été traitée sans délicatesse. L'agent de permanence enregistre votre plainte et vous informe, avec une franchise appréciable, que « les chances de retrouver le matériel sont statistiquement modestes ».`,
+    tags: { actes: [1, 2] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Porter plainte et déclarer le sinistre`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Rachat de matériel — franchise assurance`, montant: 500 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Racheter d'occasion, sans facture`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Rachat de matériel d'occasion non facturé`, montant: 300 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -4 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'augmentation-loyer',
+    titre: `Révision du loyer commercial`,
+    expediteur: `Votre bailleur — révision triennale`,
+    corps: `Votre bailleur vous notifie la révision du loyer commercial sur le fondement de l'indice des loyers commerciaux, dont il joint l'évolution sur trois ans en surlignage jaune. Le courrier s'achève sur l'assurance de ses sentiments les meilleurs et d'une augmentation effective au premier jour du mois prochain.`,
+    tags: { actes: [1, 2] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      { libelle: `Accepter la révision`, effets: [{ type: 'COUT_MULT', facteur: 1.06, moisDuree: 12 }] },
+      {
+        libelle: `Négocier en évoquant un déménagement`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.03, moisDuree: 12 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'fournisseur-faillite',
+    titre: `Redressement judiciaire de votre fournisseur principal`,
+    expediteur: `Mandataire judiciaire — dossier de votre fournisseur`,
+    corps: `Nous vous informons de l'ouverture d'une procédure de redressement judiciaire à l'égard de votre fournisseur principal. Les commandes en cours sont suspendues « jusqu'à nouvel ordre », formule dont la durée reste, par construction, indéterminée.`,
+    tags: { actes: [1, 2] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      { libelle: `Trouver un fournisseur de repli, plus cher`, effets: [{ type: 'COUT_MULT', facteur: 1.1, moisDuree: 4 }] },
+      {
+        libelle: `Racheter du stock avant la liquidation`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Rachat de stock au fournisseur en difficulté`, montant: 1200 },
+          { type: 'COUT_MULT', facteur: 1.02, moisDuree: 4 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'hausse-energie',
+    titre: `Évolution de votre tarif professionnel d'électricité`,
+    expediteur: `Votre fournisseur d'électricité — service clients professionnels`,
+    corps: `Votre fournisseur vous informe de l'évolution de votre tarif professionnel « dans un contexte de marché dynamique ». Le mot « hausse » n'apparaît nulle part dans le courrier, mais figure en revanche très nettement dans le tableau annexé.`,
+    tags: { actes: [1, 2] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      { libelle: `Subir en éteignant les lumières`, effets: [{ type: 'COUT_MULT', facteur: 1.07, moisDuree: 6 }] },
+      {
+        libelle: `Renégocier le contrat`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.04, moisDuree: 6 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'greve-transports',
+    titre: `Mouvement social interprofessionnel`,
+    expediteur: `Dépêche — mouvement social national`,
+    corps: `Un mouvement social national perturbe les transports pour une durée que les organisations syndicales qualifient de « reconductible ». Les clients se déplacent moins, les livraisons s'espacent et chacun consulte les cartes de trafic en temps réel avec fatalisme.`,
+    tags: { actes: [1, 2] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Adapter horaires et livraisons`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 0.95, moisDuree: 1 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+      { libelle: `Subir en écoutant la radio`, effets: [{ type: 'DEMANDE_MULT', facteur: 0.9, moisDuree: 1 }] },
+    ],
+  },
+  {
+    id: 'travaux-rue',
+    titre: `Réaménagement de votre rue « en faveur des mobilités douces »`,
+    expediteur: `Mairie — Direction de la voirie`,
+    corps: `La municipalité vous informe du réaménagement complet de votre rue « en faveur des mobilités douces », pour une durée prévisionnelle de trois mois, hors intempéries et découvertes archéologiques. L'accès piéton sera « globalement maintenu », les guillemets étant d'origine.`,
+    tags: { actes: [1, 2], archetypes: ['boulangerie', 'salon-coiffure'] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Afficher une banderole « Ouvert pendant les travaux »`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Banderole « Ouvert pendant les travaux »`, montant: 90 },
+          { type: 'DEMANDE_MULT', facteur: 0.85, moisDuree: 3 },
+        ],
+      },
+      {
+        libelle: `Demander une indemnisation à la commission communale`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 0.8, moisDuree: 3 },
+          { type: 'TRESO_DELTA', montant: 400 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'controle-hygiene',
+    titre: `Contrôle sanitaire inopiné`,
+    expediteur: `DDPP — Service sécurité sanitaire des aliments`,
+    corps: `Deux agents de la direction départementale de la protection des populations se présentent pour un contrôle inopiné de vos installations. Ils souhaitent consulter vos relevés de température, vos dates limites de consommation et « ce qui se trouve dans le bac du fond ».`,
+    tags: { actes: [1, 2], archetypes: ['food-truck', 'boulangerie'] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Ouvrir les frigos avec fierté`,
+        effets: [
+          { type: 'ENERGIE_DELTA', delta: -2 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Mise en conformité express`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Mise en conformité sanitaire`, montant: 700 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+    ],
+  },
+
+  // ————— RH & fondateur —————
+  {
+    id: 'maladie-fondateur',
+    titre: `Arrêt de travail — repos obligatoire`,
+    expediteur: `Votre médecin traitant`,
+    corps: `Le diagnostic est sans appel : grippe carabinée, repos obligatoire, « et pas de télétravail en douce ». Votre médecin vous rappelle que la dernière fois, vous êtes revenu trop tôt, et que cela s'est vu sur les résultats — les vôtres comme ceux de l'entreprise.`,
+    tags: { actes: [1, 2] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Rester au lit sur ordonnance`,
+        effets: [
+          { type: 'CAPACITE_MULT', facteur: 0.7, moisDuree: 1 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+      {
+        libelle: `Tenir sur vitamine C et déni`,
+        effets: [
+          { type: 'CAPACITE_MULT', facteur: 0.85, moisDuree: 1 },
+          { type: 'ENERGIE_DELTA', delta: -15 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'stagiaire-brillant',
+    titre: `Candidature spontanée — convention de stage`,
+    expediteur: `L'IUT voisin — bureau des stages`,
+    corps: `L'IUT vous adresse une candidature spontanée pour un stage de trois mois. L'entretien révèle une recrue déconcertante : ponctuelle, autonome, et capable de reformuler votre organisation en trois schémas dont un seul est vexant.`,
+    tags: { actes: [1, 2] },
+    poids: 5,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Confier de vraies missions, gratification à la clé`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Gratification de stage`, montant: GRATIFICATION_STAGE_MENSUELLE },
+          { type: 'CAPACITE_MULT', facteur: 1.15, moisDuree: 2 },
+        ],
+      },
+      {
+        libelle: `Cantonner aux photocopies`,
+        effets: [
+          { type: 'CAPACITE_MULT', facteur: 1.02, moisDuree: 2 },
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'semaine-blanche',
+    titre: `Premier avertissement sans frais`,
+    expediteur: `Votre organisme, en recommandé avec accusé de réception`,
+    corps: `Trois nuits blanches, quatorze cafés et un agenda en accordéon : votre organisme vous adresse un premier avertissement sans frais. Le prochain courrier, précise-t-il, ne sera pas amiable.`,
+    tags: { actes: [1, 2] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Couper le téléphone un week-end entier`,
+        effets: [
+          { type: 'ENERGIE_DELTA', delta: 8 },
+          { type: 'DEMANDE_MULT', facteur: 0.98, moisDuree: 1 },
+        ],
+      },
+      {
+        libelle: `Tenir, car « c'est une grosse semaine »`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: -10 }],
+      },
+    ],
+  },
+  {
+    id: 'salarie-demission',
+    titre: `Démission d'un pilier de l'équipe`,
+    expediteur: `Un salarié expérimenté, lettre remise en main propre`,
+    corps: `Votre salarié le plus expérimenté vous remet sa démission, invoquant « un projet personnel » qui ressemble beaucoup à votre concurrent. Il effectuera son préavis avec professionnalisme, ce qui n'enlève rien au vide qu'il laisse.`,
+    tags: { actes: [2] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Formuler une contre-offre`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.05, moisDuree: 12 },
+          { type: 'CAPACITE_MULT', facteur: 0.97, moisDuree: 1 },
+        ],
+      },
+      {
+        libelle: `Accepter et lancer un recrutement`,
+        effets: [
+          { type: 'CAPACITE_MULT', facteur: 0.9, moisDuree: 3 },
+          { type: 'DEPENSE', libelle: `Frais de recrutement`, montant: 800 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'nao-salaires',
+    titre: `Demande d'ouverture de négociations salariales`,
+    expediteur: `Le collectif de la machine à café, constitué en instance informelle`,
+    corps: `Une délégation de salariés, mandatée par la machine à café réunie en séance plénière, sollicite l'ouverture de négociations sur les salaires « vu l'inflation, et vu qu'on ne compte pas nos heures ». L'ordre du jour est court ; les attentes, moins.`,
+    tags: { actes: [2] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Accorder une enveloppe d'augmentation`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.04, moisDuree: 12 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Promettre d'y réfléchir au prochain semestre`,
+        effets: [
+          { type: 'CAPACITE_MULT', facteur: 0.92, moisDuree: 3 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'prime-region',
+    titre: `Dispositif régional de soutien aux petites entreprises`,
+    expediteur: `Conseil régional — Direction du développement économique`,
+    corps: `Le conseil régional ouvre un dispositif de soutien aux petites entreprises de votre secteur. Le dossier de candidature comprend douze annexes, dont une attestation sur l'honneur certifiant l'exactitude des onze autres.`,
+    tags: { actes: [1, 2] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Monter le dossier, annexes comprises`,
+        effets: [
+          { type: 'ENERGIE_DELTA', delta: -5 },
+          { type: 'TRESO_DELTA', montant: 1500 },
+        ],
+      },
+      { libelle: `Renoncer à la page 3`, effets: [{ type: 'ENERGIE_DELTA', delta: 1 }] },
+    ],
+  },
+
+  // ————— Cyber & fraudes —————
+  {
+    id: 'cyber-hameconnage',
+    titre: `« Anomalie de régularisation » — paiement immédiat exigé`,
+    expediteur: `« Direction Générale des FinancesPubliques » — adresse en .example`,
+    corps: `Un courriel pressant vous informe d'une « anomalie de régularisation » exigeant un paiement immédiat par carte bancaire, faute de quoi votre SIRET serait « suspendu sous 24 h ». Le message est signé « Le Directeur », sans nom, et l'accent circonflexe de « contrôle » a disparu en route.`,
+    tags: { actes: [1, 2] },
+    poids: 7,
+    unique: false,
+    negatif: true,
+    choix: [
+      { libelle: `Signaler et supprimer`, effets: [{ type: 'ENERGIE_DELTA', delta: -1 }] },
+      {
+        libelle: `Payer immédiatement, on ne sait jamais`,
+        effets: [
+          { type: 'TRESO_DELTA', montant: -850 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'cyber-rancon',
+    titre: `Vos fichiers ont été chiffrés`,
+    expediteur: `LOCKSCREEN_2026.exe — message plein écran`,
+    corps: `Vos fichiers ont été chiffrés par un rançongiciel dont l'interface, étonnamment soignée, propose une FAQ et un chat d'assistance. Le paiement est exigé en cryptomonnaie sous 72 heures, avec remise de 20 % « si vous payez dès maintenant » — les techniques commerciales sont universelles.`,
+    tags: { actes: [1, 2] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Restaurer les sauvegardes avec un prestataire`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Prestataire de restauration informatique`, montant: 900 },
+          { type: 'CAPACITE_MULT', facteur: 0.8, moisDuree: 1 },
+        ],
+      },
+      {
+        libelle: `Payer la rançon, remise comprise`,
+        effets: [
+          { type: 'TRESO_DELTA', montant: -1400 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -3 },
+          { type: 'CAPACITE_MULT', facteur: 0.9, moisDuree: 1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'faux-conseiller',
+    titre: `Appel du « service anti-fraude » de votre banque`,
+    expediteur: `« Service anti-fraude » — numéro masqué`,
+    corps: `Un interlocuteur affable, se présentant comme le service anti-fraude de votre banque, vous annonce des « mouvements suspects » et vous demande vos codes « pour sécuriser le compte ». Il connaît votre nom, votre agence, et fait preuve d'un sang-froid remarquable — c'est précisément son métier.`,
+    tags: { actes: [1, 2] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      { libelle: `Raccrocher et rappeler l'agence`, effets: [{ type: 'ENERGIE_DELTA', delta: -1 }] },
+      {
+        libelle: `Communiquer les codes, par sécurité`,
+        effets: [
+          { type: 'TRESO_DELTA', montant: -2300 },
+          { type: 'ENERGIE_DELTA', delta: -8 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'enquete-journaliste',
+    titre: `Demande de droit de réponse avant publication`,
+    expediteur: `Rédaction — cellule investigation`,
+    corps: `Un journaliste indique préparer une enquête sur « certaines pratiques » de votre secteur et détenir « des documents » vous concernant. Il vous propose un droit de réponse avant publication, précisant que le silence « sera également une réponse ».`,
+    tags: { actes: [1, 2], scoreLegaliteMax: 60 },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Répondre avec transparence`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: -0.2 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      { libelle: `Refuser tout commentaire`, effets: [{ type: 'REPUTATION_DELTA', delta: -0.4 }] },
+    ],
+  },
+
+  // ————— Conjoncture —————
+  {
+    id: 'inflation-matieres',
+    titre: `« Ajustements tarifaires » en série`,
+    expediteur: `Vos fournisseurs, dans un rare ensemble`,
+    corps: `Trois courriers de fournisseurs, reçus la même semaine, annoncent des « ajustements tarifaires » aux formulations variées mais au sens unique. L'un d'eux invoque « le contexte », sans plus de précision, le contexte se suffisant à lui-même.`,
+    tags: { actes: [1, 2] },
+    poids: 7,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Répercuter sur vos prix`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.08, moisDuree: 4 },
+          { type: 'DEMANDE_MULT', facteur: 0.95, moisDuree: 4 },
+        ],
+      },
+      { libelle: `Rogner la marge en silence`, effets: [{ type: 'COUT_MULT', facteur: 1.08, moisDuree: 4 }] },
+    ],
+  },
+  {
+    id: 'moral-menages',
+    titre: `Recul de la confiance des ménages`,
+    expediteur: `INSEE — note de conjoncture`,
+    corps: `L'indicateur de confiance des ménages recule de quatre points, les intentions d'achat suivent, et la presse illustre le tout d'une photographie de ciel gris. Votre carnet de commandes, sensible à la météo médiatique, s'en ressent.`,
+    tags: { actes: [1, 2] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      { libelle: `Serrer les dents`, effets: [{ type: 'DEMANDE_MULT', facteur: 0.92, moisDuree: 3 }] },
+      {
+        libelle: `Lancer une offre « anti-morosité »`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 0.97, moisDuree: 3 },
+          { type: 'COUT_MULT', facteur: 1.03, moisDuree: 3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'operation-commerce-local',
+    titre: `« Mois de l'économie de proximité »`,
+    expediteur: `Chambre de commerce et d'industrie — animation du territoire`,
+    corps: `La CCI lance le « Mois de l'économie de proximité », assorti d'affiches, d'un jeu-concours et d'un passage de la radio locale. Les entreprises participantes seront répertoriées sur une carte interactive dont la légende promet d'être « intuitive ».`,
+    tags: { actes: [1, 2] },
+    poids: 5,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Participer à l'opération`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Participation « Mois de l'économie de proximité »`, montant: 50 },
+          { type: 'DEMANDE_MULT', facteur: 1.1, moisDuree: 1 },
+        ],
+      },
+      {
+        libelle: `Profiter de l'ambiance sans s'inscrire`,
+        effets: [{ type: 'DEMANDE_MULT', facteur: 1.03, moisDuree: 1 }],
+      },
+    ],
+  },
+
+  // ————— Événements dédiés par archétype —————
+  {
+    id: 'canicule',
+    titre: `Vigilance orange canicule`,
+    expediteur: `Météo-France — bulletin de vigilance`,
+    corps: `Le département est placé en vigilance orange canicule pour une durée prévisionnelle de sept jours. La préfecture recommande d'éviter les efforts en pleine chaleur, recommandation d'une portée limitée lorsque l'outil de travail est un four ou une plancha.`,
+    tags: { actes: [1, 2], archetypes: ['food-truck', 'boulangerie'] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Adapter l'offre : boissons fraîches, horaires décalés`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 1.1, moisDuree: 1 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Maintenir le four à 250 °C coûte que coûte`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 0.85, moisDuree: 1 },
+          { type: 'ENERGIE_DELTA', delta: -8 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'ecom-taxe-colis',
+    titre: `Entrée en vigueur de la taxe sur les petits colis importés`,
+    expediteur: `Direction générale des douanes et droits indirects`,
+    corps: `La loi de finances pour 2026 institue une taxe de ${TAXE_COLIS.montantParArticle} € par article contenu dans les petits colis importés de pays tiers d'une valeur inférieure à ${TAXE_COLIS.valeurMax} €. Les plateformes de vente à très bas prix expédiant depuis l'étranger sont invitées à s'y conformer. Vos tarifs, eux, n'ont pas bougé : la clientèle le remarquera peut-être.`,
+    tags: { actes: [1, 2], archetypes: ['e-commerce-niche'] },
+    poids: 6,
+    unique: true,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Communiquer sur le « expédié depuis la France »`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Campagne « expédié depuis la France »`, montant: 300 },
+          { type: 'DEMANDE_MULT', facteur: 1.15, moisDuree: 6 },
+        ],
+      },
+      {
+        libelle: `Ne rien faire et profiter silencieusement`,
+        effets: [{ type: 'DEMANDE_MULT', facteur: 1.08, moisDuree: 6 }],
+      },
+    ],
+  },
+  {
+    id: 'ecom-colis-perdus',
+    titre: `Lot de colis « en cours de localisation »`,
+    expediteur: `Votre transporteur — service litiges`,
+    corps: `Le transporteur confirme que votre lot de colis est « en cours de localisation », statut qui succède à « en cours d'acheminement » et précède, statistiquement, « indemnisation forfaitaire ». Une enquête interne est ouverte ; sa durée estimée est de trois semaines.`,
+    tags: { actes: [1, 2], archetypes: ['e-commerce-niche'] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Rembourser les clients immédiatement`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Remboursement clients — colis égarés`, montant: 500 },
+          { type: 'REPUTATION_DELTA', delta: 0.2 },
+        ],
+      },
+      { libelle: `Attendre la fin de l'enquête transporteur`, effets: [{ type: 'REPUTATION_DELTA', delta: -0.3 }] },
+    ],
+  },
+  {
+    id: 'food-truck-emplacement',
+    titre: `Remise en concurrence de votre emplacement`,
+    expediteur: `Mairie — Service de l'occupation du domaine public`,
+    corps: `La commune vous informe que votre emplacement du marché fait l'objet d'une remise en concurrence « dans un souci d'équité entre les opérateurs ». Votre dossier de candidature devra comporter un mémoire technique, pour un emplacement de neuf mètres carrés.`,
+    tags: { actes: [1, 2], archetypes: ['food-truck'] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Candidater, mémoire technique compris`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Redevance et dossier d'emplacement`, montant: 250 },
+          { type: 'DEMANDE_MULT', facteur: 0.95, moisDuree: 2 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Tourner sur les zones d'activité`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 0.9, moisDuree: 2 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'food-truck-festival',
+    titre: `Proposition d'emplacement — festival du territoire`,
+    expediteur: `Organisation du festival — pôle restauration`,
+    corps: `Le festival du territoire vous propose un emplacement « food » à proximité de la grande scène, avec un public estimé à douze mille personnes et une prise électrique dont la fiabilité est décrite comme « historiquement variable ».`,
+    tags: { actes: [1, 2], archetypes: ['food-truck'] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Réserver l'emplacement`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Emplacement festival`, montant: 400 },
+          { type: 'DEMANDE_MULT', facteur: 1.2, moisDuree: 1 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      { libelle: `Décliner et regarder les stories`, effets: [{ type: 'ENERGIE_DELTA', delta: 1 }] },
+    ],
+  },
+  {
+    id: 'boulangerie-prix-beurre',
+    titre: `Avis tarifaire — beurre AOP`,
+    expediteur: `Votre coopérative laitière — avis tarifaire`,
+    corps: `La coopérative vous notifie une hausse sensible du beurre AOP, conséquence d'un marché mondial « en tension » et d'une collecte « en retrait ». Le croissant, lui, ne connaît pas la géopolitique, mais son coût de revient, si.`,
+    tags: { actes: [1, 2], archetypes: ['boulangerie'] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Augmenter le croissant de dix centimes`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.12, moisDuree: 4 },
+          { type: 'DEMANDE_MULT', facteur: 0.97, moisDuree: 4 },
+        ],
+      },
+      { libelle: `Absorber la hausse sans broncher`, effets: [{ type: 'COUT_MULT', facteur: 1.12, moisDuree: 4 }] },
+    ],
+  },
+  {
+    id: 'boulangerie-concours-baguette',
+    titre: `Concours départemental de la meilleure baguette`,
+    expediteur: `Syndicat départemental de la boulangerie — concours annuel`,
+    corps: `Le concours départemental de la meilleure baguette de tradition est ouvert aux artisans du département. Le jury notera l'alvéolage, la croustillance et « l'âme du produit », critère dont la grille d'évaluation reste discrète.`,
+    tags: { actes: [1, 2], archetypes: ['boulangerie'] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Concourir, pétrin en avant`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Inscription au concours de la baguette`, montant: 40 },
+          { type: 'REPUTATION_DELTA', delta: 0.4 },
+          { type: 'DEMANDE_MULT', facteur: 1.15, moisDuree: 3 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      { libelle: `Laisser la gloire aux confrères`, effets: [{ type: 'ENERGIE_DELTA', delta: 1 }] },
+    ],
+  },
+  {
+    id: 'boulangerie-voisin-fournil',
+    titre: `Réclamation — nuisances sonores du fournil`,
+    expediteur: `Syndic de copropriété — mise en demeure amiable`,
+    corps: `Le syndic vous transmet la réclamation d'un copropriétaire relative au « fonctionnement d'équipements de production à 4 h 12 du matin ». Le plaignant précise ne rien avoir contre le pain, dont il reconnaît par ailleurs la qualité.`,
+    tags: { actes: [1, 2], archetypes: ['boulangerie'] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Faire poser une isolation phonique`,
+        effets: [{ type: 'DEPENSE', libelle: `Isolation phonique du fournil`, montant: 900 }],
+      },
+      {
+        libelle: `Offrir des croissants à vie à l'intéressé`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Croissants diplomatiques`, montant: 30 },
+          { type: 'REPUTATION_DELTA', delta: 0.2 },
+          { type: 'ENERGIE_DELTA', delta: 1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'freelance-dev-mission-longue',
+    titre: `Proposition de mission longue à temps plein`,
+    expediteur: `Un client grand compte — proposition de mission`,
+    corps: `Un client vous propose une mission longue à temps plein, renouvelable, avec badge, adresse de messagerie interne et invitation récurrente à la réunion d'équipe du lundi. La frontière avec le salariat devient, selon vos propres termes, « un sujet ».`,
+    tags: { actes: [1, 2], archetypes: ['conseil-b2b', 'studio-jeu-video'] },
+    poids: 5,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Accepter la mission`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 1.2, moisDuree: 4 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Refuser pour préserver l'indépendance`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+          { type: 'ENERGIE_DELTA', delta: 1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'freelance-dev-conference',
+    titre: `Appel à orateurs — meetup régional`,
+    expediteur: `Meetup régional des développeurs — appel à orateurs`,
+    corps: `Le meetup régional vous propose de présenter votre retour d'expérience devant une salle comble, un vidéoprojecteur capricieux et un pot de clôture. La visibilité est réelle ; le cachet, inexistant, conformément à la tradition.`,
+    tags: { actes: [1, 2], archetypes: ['saas-b2b', 'studio-jeu-video'] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Accepter de parler en public`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: 0.3 },
+          { type: 'DEMANDE_MULT', facteur: 1.08, moisDuree: 2 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      { libelle: `Décliner, syndrome de l'imposteur oblige`, effets: [{ type: 'ENERGIE_DELTA', delta: 1 }] },
+    ],
+  },
+  {
+    id: 'batiment-intemperies',
+    titre: `Épisode pluvieux durable — chantiers à l'arrêt`,
+    expediteur: `Météo-France — bulletin spécial BTP`,
+    corps: `Un épisode pluvieux durable s'installe sur la région, rendant les interventions extérieures impossibles « sauf urgence avérée ». Vos chantiers prennent l'eau au sens propre, votre planning au sens figuré.`,
+    tags: { actes: [1, 2], archetypes: ['plombier'] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      { libelle: `Attendre l'accalmie`, effets: [{ type: 'CAPACITE_MULT', facteur: 0.75, moisDuree: 1 }] },
+      {
+        libelle: `Bâcher et continuer ce qui peut l'être`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Bâchage et protection des chantiers`, montant: 350 },
+          { type: 'CAPACITE_MULT', facteur: 0.9, moisDuree: 1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'batiment-sous-traitant',
+    titre: `Un devis imbattable, une paperasse « en cours »`,
+    expediteur: `Un sous-traitant recommandé « par un gars du métier »`,
+    corps: `Un sous-traitant propose une équipe disponible dès lundi, à un tarif remarquablement bas, la « paperasse » étant selon lui « en cours ». À la question des attestations de vigilance, il répond par une tape amicale sur l'épaule.`,
+    tags: { actes: [1, 2], archetypes: ['plombier'] },
+    poids: 5,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Accepter le devis imbattable`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Sous-traitance non déclarée`, montant: 2000 },
+          { type: 'COTISATIONS_ELUDEES', montant: 1500 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -10 },
+        ],
+      },
+      {
+        libelle: `Exiger les attestations avant tout démarrage`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Sous-traitance déclarée`, montant: 3400 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'conseil-marche-public',
+    titre: `Notification d'attribution — marché d'accompagnement`,
+    expediteur: `Communauté de communes — notification d'attribution`,
+    corps: `Votre offre a été retenue pour la mission d'accompagnement de la communauté de communes, votre mémoire ayant obtenu la note de 17,5/20, critère prix compris. Le règlement interviendra dans les délais applicables à la commande publique, notion faisant l'objet d'une jurisprudence fournie.`,
+    tags: { actes: [1, 2], archetypes: ['conseil-b2b'] },
+    poids: 5,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Signer et démarrer`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 1.15, moisDuree: 4 },
+          { type: 'CLIENT_RETARD', ratioFactures: 0.3, joursRetard: 45 },
+        ],
+      },
+      { libelle: `Décliner, flairant la réunionite`, effets: [{ type: 'ENERGIE_DELTA', delta: 1 }] },
+    ],
+  },
+  {
+    id: 'conseil-livre-blanc',
+    titre: `Proposition de publication — livre blanc`,
+    expediteur: `Un éditeur professionnel — proposition de publication`,
+    corps: `Un éditeur spécialisé vous propose de publier un livre blanc sous votre signature, « référence attendue par le marché ». La rédaction vous incombe intégralement, l'éditeur se réservant la maquette, la diffusion et l'essentiel du mérite.`,
+    tags: { actes: [1, 2], archetypes: ['conseil-b2b'] },
+    poids: 3,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Écrire les quarante pages`,
+        effets: [
+          { type: 'ENERGIE_DELTA', delta: -6 },
+          { type: 'REPUTATION_DELTA', delta: 0.3 },
+          { type: 'DEMANDE_MULT', facteur: 1.1, moisDuree: 3 },
+        ],
+      },
+      { libelle: `Décliner élégamment`, effets: [{ type: 'ENERGIE_DELTA', delta: 1 }] },
+    ],
+  },
+  {
+    id: 'saas-churn-grand-compte',
+    titre: `Résiliation — votre plus gros compte ne renouvelle pas`,
+    expediteur: `Direction des achats de votre principal client — préavis contractuel`,
+    corps: `Votre plus gros client vous notifie le non-renouvellement de son abonnement « dans le cadre d'une rationalisation de son portefeuille d'outils ». Le questionnaire de sortie propose douze motifs de départ ; il a coché « autre », sans commentaire.`,
+    tags: { actes: [1, 2], archetypes: ['saas-b2b'] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Proposer un entretien de sortie et un plan de reconquête`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 0.9, moisDuree: 3 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Laisser partir et soigner les comptes restants`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 0.85, moisDuree: 3 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'saas-faille-securite',
+    titre: `Divulgation responsable — vulnérabilité critique signalée`,
+    expediteur: `Un chercheur en sécurité indépendant — divulgation responsable`,
+    corps: `Un chercheur en sécurité vous signale une vulnérabilité critique dans votre API, accompagnée d'une démonstration commentée et d'un délai de 90 jours avant publication. Il précise que « c'est cadeau », ce qui reste la meilleure offre reçue ce trimestre.`,
+    tags: { actes: [1, 2], archetypes: ['saas-b2b'] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Corriger en urgence et notifier les clients (RGPD oblige)`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Correctif de sécurité et audit express`, montant: 800 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Corriger discrètement, sans prévenir personne`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Correctif de sécurité discret`, montant: 400 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -5 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'laser-panne-machine',
+    titre: `Arrêt machine — source laser en défaut`,
+    expediteur: `Votre machine de découpe, par un code erreur E-047`,
+    corps: `La source fibre affiche le code E-047, que la documentation traduit par « contacter le service technique ». Le technicien, joint en Allemagne, annonce une intervention « sous cinq à dix jours ouvrés » et un devis dont la première ligne dépasse déjà votre mensualité de leasing.`,
+    tags: { actes: [1, 2], archetypes: ['atelier-laser'] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Faire intervenir le constructeur en urgence`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Intervention constructeur — source laser`, montant: 2200 },
+          { type: 'CAPACITE_MULT', facteur: 0.7, moisDuree: 1 },
+        ],
+      },
+      {
+        libelle: `Sous-traiter les commandes en cours à un confrère`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.2, moisDuree: 2 },
+          { type: 'CAPACITE_MULT', facteur: 0.9, moisDuree: 2 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'laser-gros-appel-offres',
+    titre: `Consultation — marché de sous-traitance pluriannuel`,
+    expediteur: `Donneur d'ordre industriel — service achats, consultation n° 2026-114`,
+    corps: `Un donneur d'ordre régional lance une consultation pour un marché de découpe pluriannuel. Le cahier des charges fait quarante pages, les pénalités de retard une demi-page, et le délai de paiement une ligne : soixante jours, non négociables.`,
+    tags: { actes: [1, 2], archetypes: ['atelier-laser'] },
+    poids: 5,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Répondre à la consultation, mémoire technique à l'appui`,
+        effets: [
+          { type: 'ENERGIE_DELTA', delta: -4 },
+          { type: 'DEMANDE_MULT', facteur: 1.2, moisDuree: 4 },
+          { type: 'CLIENT_RETARD', ratioFactures: 0.3, joursRetard: 60 },
+        ],
+      },
+      { libelle: `Passer son tour, la machine est déjà chargée`, effets: [{ type: 'ENERGIE_DELTA', delta: 1 }] },
+    ],
+  },
+  {
+    id: 'coiffure-depart-employe-fichier',
+    titre: `Départ d'une coloriste — et de son carnet de rendez-vous`,
+    expediteur: `Votre coloriste, par SMS un dimanche soir`,
+    corps: `Votre coloriste vous annonce son installation « à son compte, à deux rues ». Son préavis sera exemplaire, sa page de réservation est déjà en ligne, et plusieurs habituées ont mystérieusement demandé « une copie de leur fiche technique » la semaine passée.`,
+    tags: { actes: [1, 2], archetypes: ['salon-coiffure'] },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Souhaiter bonne route et fidéliser le reste du fichier`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Offre de fidélité — clientèle du salon`, montant: 250 },
+          { type: 'DEMANDE_MULT', facteur: 0.9, moisDuree: 3 },
+        ],
+      },
+      {
+        libelle: `Menacer d'une action pour concurrence déloyale`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Consultation d'avocat — concurrence déloyale`, montant: 400 },
+          { type: 'DEMANDE_MULT', facteur: 0.92, moisDuree: 3 },
+          { type: 'REPUTATION_DELTA', delta: -0.2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'coiffure-tendance-virale',
+    titre: `Votre coupe signature devient virale`,
+    expediteur: `Les réseaux sociaux, par vagues successives de notifications`,
+    corps: `Une cliente a publié sa transformation capillaire réalisée dans votre salon ; la vidéo cumule les vues et les commentaires demandent tous « l'adresse ». Le téléphone sonne désormais pendant que le téléphone sonne.`,
+    tags: { actes: [1, 2], archetypes: ['salon-coiffure'] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Ouvrir des créneaux le lundi et surfer sur la vague`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 1.2, moisDuree: 2 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+          { type: 'REPUTATION_DELTA', delta: 0.3 },
+        ],
+      },
+      {
+        libelle: `Garder le rythme actuel, tant pis pour les déçus`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 1.08, moisDuree: 2 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'marketplace-desintermediation',
+    titre: `Vos meilleurs prestataires court-circuitent la plateforme`,
+    expediteur: `Votre tableau de bord analytique, courbe en berne`,
+    corps: `L'analyse des transactions révèle que vos prestataires les mieux notés concluent désormais « en direct » avec les clients rencontrés via la plateforme, la commission étant qualifiée dans un forum de « taxe évitable ». Les conditions générales l'interdisent, page 14, que personne n'a lue.`,
+    tags: { actes: [1, 2], archetypes: ['marketplace-services'] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Ajouter de la valeur : assurance et garantie incluses`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Programme garantie et assurance plateforme`, montant: 600 },
+          { type: 'DEMANDE_MULT', facteur: 0.95, moisDuree: 3 },
+        ],
+      },
+      {
+        libelle: `Suspendre les comptes fraudeurs, CGU à l'appui`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 0.85, moisDuree: 3 },
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'marketplace-effet-reseau',
+    titre: `Le bouche-à-oreille s'emballe côté offre`,
+    expediteur: `Votre file d'inscriptions prestataires — notification quotidienne`,
+    corps: `Une association professionnelle a recommandé votre plateforme dans sa lettre mensuelle : les inscriptions de prestataires triplent, et chaque nouveau profil attire ses propres clients. L'effet réseau, longtemps théorique, se met à exister — vos serveurs s'en souviendront.`,
+    tags: { actes: [1, 2], archetypes: ['marketplace-services'] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Accélérer : onboarding express et support renforcé`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Renfort onboarding et infrastructure`, montant: 500 },
+          { type: 'DEMANDE_MULT', facteur: 1.25, moisDuree: 3 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Absorber la vague à moyens constants`,
+        effets: [{ type: 'DEMANDE_MULT', facteur: 1.12, moisDuree: 3 }],
+      },
+    ],
+  },
+  {
+    id: 'green-subvention-modifiee',
+    titre: `Révision des conditions d'éligibilité aux aides`,
+    expediteur: `Ministère de la transition écologique — direction générale de l'énergie`,
+    corps: `Un arrêté publié ce matin révise les conditions d'éligibilité du principal dispositif d'aide à la rénovation énergétique, « à effet immédiat ». Trois de vos devis signés reposaient sur l'ancienne rédaction ; vos clients découvrent le mot « rétroactivité » en même temps que vous.`,
+    tags: { actes: [1, 2], archetypes: ['greentech'] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Refaire les plans de financement de vos clients`,
+        effets: [
+          { type: 'ENERGIE_DELTA', delta: -5 },
+          { type: 'DEMANDE_MULT', facteur: 0.85, moisDuree: 3 },
+        ],
+      },
+      {
+        libelle: `Prendre la différence à votre charge pour sauver les chantiers`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Geste commercial — aides révisées`, montant: 1500 },
+          { type: 'DEMANDE_MULT', facteur: 0.95, moisDuree: 3 },
+          { type: 'REPUTATION_DELTA', delta: 0.2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'green-marche-public',
+    titre: `Attribution — audit énergétique du patrimoine communal`,
+    expediteur: `Commune — notification d'attribution de marché`,
+    corps: `Votre offre est retenue pour l'audit énergétique des bâtiments communaux, gymnase compris. Le marché est pluriannuel, la visibilité réelle, et le règlement interviendra « dans les délais de la commande publique », expression que votre banquier connaît déjà.`,
+    tags: { actes: [1, 2], archetypes: ['greentech'] },
+    poids: 5,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Signer et planifier les visites de sites`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 1.2, moisDuree: 4 },
+          { type: 'CLIENT_RETARD', ratioFactures: 0.3, joursRetard: 60 },
+        ],
+      },
+      { libelle: `Renoncer, le carnet de commandes est plein`, effets: [{ type: 'ENERGIE_DELTA', delta: 1 }] },
+    ],
+  },
+  {
+    id: 'agro-secheresse',
+    titre: `Arrêté préfectoral de restriction d'eau`,
+    expediteur: `Préfecture — arrêté sécheresse, niveau crise`,
+    corps: `Le département passe en niveau « crise » : l'irrigation est restreinte à des créneaux nocturnes, sous peine d'amende. Vos courgettes, consultées, n'ont pas souhaité s'exprimer, mais leur calibre parle pour elles.`,
+    tags: { actes: [1, 2], archetypes: ['agro-bio'] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Irriguer de nuit et pailler massivement`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Paillage et irrigation nocturne`, montant: 400 },
+          { type: 'CAPACITE_MULT', facteur: 0.8, moisDuree: 2 },
+          { type: 'ENERGIE_DELTA', delta: -6 },
+        ],
+      },
+      {
+        libelle: `Laisser faire et réduire les paniers`,
+        effets: [
+          { type: 'CAPACITE_MULT', facteur: 0.65, moisDuree: 2 },
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'agro-prime-conversion',
+    titre: `Versement — aide au maintien de l'agriculture biologique`,
+    expediteur: `Agence de services et de paiement — campagne 2026`,
+    corps: `L'Agence de services et de paiement vous notifie le versement de votre aide au maintien de l'agriculture biologique, campagne 2026, « après instruction favorable de votre dossier ». Le montant arrive sans rappel ni pénalité, ce qui constitue en soi un événement.`,
+    tags: { actes: [1, 2], archetypes: ['agro-bio'] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Investir dans une serre supplémentaire`,
+        effets: [
+          { type: 'TRESO_DELTA', montant: 1800 },
+          { type: 'DEPENSE', libelle: `Serre tunnel supplémentaire`, montant: 1200 },
+          { type: 'CAPACITE_MULT', facteur: 1.1, moisDuree: 6 },
+        ],
+      },
+      { libelle: `Consolider la trésorerie`, effets: [{ type: 'TRESO_DELTA', montant: 1800 }] },
+    ],
+  },
+]
