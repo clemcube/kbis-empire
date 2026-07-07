@@ -20,10 +20,12 @@ import { avancerPret, creerPret, evaluerDemandePret } from '../finance/loans'
 import { calculerBFR } from '../finance/bfr'
 import {
   appliquerEffets,
+  facteurGuerreDesPrix,
   multiplicateurActif,
   purgerEffetsExpires,
   tirerEvenements,
 } from '../events/eventEngine'
+import type { EtatEvenements } from '../events/eventEngine'
 import { areMaintien } from '../social/are'
 import { calcIS } from '../fiscal/is'
 import { evalFranchiseTVA } from '../fiscal/vat'
@@ -45,14 +47,33 @@ import {
   capTableInitiale,
   leveeDeFonds,
   stadePourMontant,
+  valorisationSimple,
 } from '../finance/equity'
-import { acteCourant, effectifTotal } from './acte'
+import { multiplesSectoriels } from '../finance/valuation'
+import { structurerLBO } from '../finance/lbo'
+// P5 WIP (à câbler par Fable 5) : covenants (brisDeCovenant, verifierCovenant), consolidation
+// mensuelle (consoliderGroupe/ComptesFiliale), pipeline M&A (genererCible), option d'intégration
+// (optionIntegration) et procédures collectives (optionsDisponibles/ouvrirRedressement/
+// resoudreRedressement) sont livrés et testés dans engine/, mais pas encore branchés ici.
+import { creerHolding, managementFees } from '../group/holding'
+import { eligibleMereFille, dividendeMereFille } from '../group/mereFille'
+import { dividendeIntragroupeIntegre, eligibleIntegration } from '../group/integrationFiscale'
+import {
+  activerGarantieActifPassif,
+  controleConcentrations,
+  dueDiligence,
+  negocierAcquisition,
+} from '../group/manda'
+import type { CibleMA } from '../group/manda'
+import { repriseALaBarre } from '../legal/collectiveProcedures'
+import { acteCourant, caAnnuelConsolideApproche, effectifTotal } from './acte'
 import type { CategorieFranchiseTVA } from '../types'
 import type {
   DecisionsMensuelles,
   Echeance,
   EtatPartie,
   Facture,
+  FilialeEtat,
   LigneFlux,
   PoolETP,
   RapportMensuel,
@@ -132,6 +153,39 @@ const SERVICE_EMBAUCHE_DELEGUEE: ServicePool = 'PRODUCTION'
 /** Libellé pivot du versement de la participation (climat +5 seulement si l'échéance est payée). */
 const LIBELLE_PARTICIPATION = 'Participation aux résultats (exercice précédent)'
 
+// ————————————————————————— Constantes de DESIGN acte IV (P5) —————————————————————————
+
+/** Dispersion mensuelle seedée de l'EBITDA des filiales autour de leur moyenne (± 15 %). */
+const FILIALE_EBITDA_DISPERSION = 0.15
+/** Marge d'EBITDA de reporting des filiales acquises (design) : CA mensuel ≈ EBITDA / 15 %. */
+const FILIALE_MARGE_EBITDA_PCT_CA = 0.15
+/** Prix de marché des management fees (design) : 5 % du CA annuel de la filiale — au-delà de
+ * 1,5× ce prix (seuil du module holding), l'acte anormal de gestion guette. */
+const FEES_PRIX_MARCHE_PCT_CA = 0.05
+/** Probabilité mensuelle seedée qu'un squelette caché (non révélé en DD) se révèle. */
+const SQUELETTE_REVELATION_PROBA_MENSUELLE = 0.08
+// P5 WIP (à câbler par Fable 5) : pipeline M&A spontané (PIPELINE_PROBA_CIBLE_MENSUELLE 1/6,
+// PIPELINE_MAX_CIBLES 3, CIBLE_EBITDA_PCT_JOUEUR_MIN 0.2 / MAX 0.8) — les cibles arrivent
+// aujourd'hui par événement uniquement.
+const CIBLE_EBITDA_PLANCHER = 200_000
+/** GAP par défaut au closing : plafond en % du prix (design) — la durée par défaut est la
+ * borne haute de la fenêtre légale GROWTH_2026.ma. */
+const GAP_PLAFOND_PCT_PRIX_DEFAUT = 0.2
+/** Durée d'amortissement de la dette senior LBO (design, aligné sur le golden T17). */
+const LBO_DUREE_ANNEES = 7
+// P5 WIP (à câbler par Fable 5) : BRIS_CONSECUTIFS_PERTE_CONTROLE = 2 (perte de contrôle après
+// 2 bris de covenant consécutifs sans waiver) — la vérification de covenant n'est pas encore
+// branchée à la clôture.
+/** Reprise à la barre (design) : EBITDA de la cible en RJ ≈ 30 % de celui du joueur (plancher
+ * partagé avec le pipeline), passif social repris ≈ 25 % de la valeur des actifs. */
+const REPRISE_EBITDA_PCT_JOUEUR = 0.3
+const REPRISE_PASSIF_SOCIAL_PCT_ACTIFS = 0.25
+/** Jour d'échéance de la mensualité LBO (aligné sur les prêts, cashflow.ts) et libellé pivot. */
+const JOUR_MENSUALITE_LBO = 10
+const LIBELLE_MENSUALITE_LBO = 'Mensualité LBO — dette senior'
+// P5 WIP (à câbler par Fable 5) : ID_MERE_CONSOLIDATION — la consolidation mensuelle du groupe
+// (consoliderGroupe) n'est pas encore branchée dans le rapport.
+
 function clamp(valeur: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, valeur))
 }
@@ -181,6 +235,35 @@ function masseSalarialeBruteMensuelle(e: EtatPartie): number {
   const pools = (e.poolsETP ?? []).reduce((somme, p) => somme + p.etp * p.brutMoyenMensuel, 0)
   const directeurs = (e.directeurs ?? []).reduce((somme, d) => somme + d.brutMensuel, 0)
   return individus + pools + directeurs
+}
+
+// ————————————————————————— Helpers acte IV (P5 — groupe, M&A, LBO) —————————————————————————
+
+/**
+ * APPROX — EBITDA annuel approché de la mère : CA annuel de référence (exercice clos, à
+ * défaut le cumul de l'année en cours annualisé sur les mois couverts) × marge brute, moins
+ * les charges de structure annualisées (loyer + coûts fixes + masse salariale brute).
+ * Sert de base aux valorisations, cibles M&A, covenants et procédures — pas au fiscal.
+ */
+function ebitdaAnnuelApproche(e: EtatPartie): number {
+  const moisCouverts = e.meta.moisCalendaire > 1 ? e.meta.moisCalendaire - 1 : MOIS_PAR_AN
+  const caAnnualise = e.compteurs.caFactureAnnee * (MOIS_PAR_AN / moisCouverts)
+  const caReference = Math.max(e.compteurs.caN1, caAnnualise)
+  const chargesStructureAnnuelles =
+    (e.entreprise.loyerMensuel + e.entreprise.coutsFixesMensuels + masseSalarialeBruteMensuelle(e)) *
+    MOIS_PAR_AN
+  return caReference * e.entreprise.margeBrute - chargesStructureAnnuelles
+}
+
+// P5 WIP (à câbler par Fable 5) : ebitdaAnnuelConsolide() et detteFinanciereMere() alimentent la
+// vérification de covenant à la clôture (verifierCovenant / brisDeCovenant), pas encore branchée.
+// Réintroduits par l'intégration acte IV.
+
+/** Flux du mois par filiale (EBITDA tiré, fees et dividende remontés) — pour la consolidation. */
+interface FluxFilialeMois {
+  ebitdaMensuel: number
+  fees: number
+  dividende: number
 }
 
 function categorieFranchise(etat: EtatPartie): CategorieFranchiseTVA {
@@ -305,7 +388,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   // ————— 0. AGRÉGATION D'ÉCHELLE (R9) : entrée en acte III → salariés agrégés en pools ETP —————
   // APPROX — contrats (CDD/apprenti) et productivités individuelles sont absorbés dans le brut
   // moyen pondéré par service ; la masse salariale brute totale est strictement conservée.
-  if (acteCourant(e) === 3 && e.salaries.length > 0) {
+  if (acteCourant(e) >= 3 && e.salaries.length > 0) {
     const premierPassage = e.poolsETP === undefined
     const pools = poolsAssures(e)
     for (const salarie of e.salaries) {
@@ -328,7 +411,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   if (decisions.delegationActive !== undefined) e.delegationActive = decisions.delegationActive
   const politiquesActives = e.politiques
   const delegationEffective =
-    acteCourant(e) === 3 && e.delegationActive === true && politiquesActives !== undefined
+    acteCourant(e) >= 3 && e.delegationActive === true && politiquesActives !== undefined
   let nbOverrides = 0
   if (delegationEffective && politiquesActives !== undefined) {
     const chargesStructure =
@@ -447,7 +530,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   }
 
   // Acte III — ajustement direct d'un pool d'ETP (etp > 0 embauche, etp < 0 réduit le pool).
-  if (decisions.embauchesETP !== undefined && acteCourant(e) === 3) {
+  if (decisions.embauchesETP !== undefined && acteCourant(e) >= 3) {
     ajusterPool(
       poolsAssures(e),
       decisions.embauchesETP.service,
@@ -503,6 +586,402 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
           `${Math.round(preMoney)} € pré-money — les nouveaux investisseurs prennent ` +
           `${(levee.pctNouveauxInvestisseurs * 100).toFixed(1)} % du capital.`,
       )
+    }
+  }
+
+  // ————— ACTE IV (P5) : holding, régimes de groupe, filiales, M&A, LBO, reprise à la barre —————
+  // Flux du mois par filiale (consolidation) et produits de groupe imposables (fees encaissés,
+  // QPFC des dividendes) — cumulés au résultat fiscal approché À LA CLÔTURE (après la bascule
+  // d'année, pour que les produits de janvier n'entrent pas dans l'exercice qui se ferme).
+  const fluxFiliales = new Map<string, FluxFilialeMois>()
+  let produitsGroupeImposablesMois = 0
+
+  // HOLDING — apport-cession (art. 150-0 B ter via creerHolding) : la PV d'apport part en
+  // report, le groupe naît (acte IV immédiat) ; l'immatriculation de la holding se décaisse.
+  if (decisions.creerHolding === true && e.groupe === undefined && acteCourant(e) >= 3) {
+    const valorisation = valorisationSimple({
+      ebitdaAnnuel: ebitdaAnnuelApproche(e),
+      multiple: multiplesSectoriels(e.entreprise.archetypeId),
+    })
+    const apport = creerHolding({ valorisationTitresApportes: valorisation })
+    e.groupe = { holdingCreee: true, plusValueEnReport: apport.plusValueEnReport, filiales: [] }
+    // Coût d'immatriculation de la société holding : bornes basses légales (annonce légale,
+    // greffe, registre des bénéficiaires effectifs) — statuts rédigés soi-même (design).
+    const immatriculation = LEGAL_FR_2026.immatriculation.societe
+    const [annonceMin = 0] = immatriculation.annonceLegale
+    const [greffeMin = 0] = immatriculation.greffe
+    const coutImmatriculation = annonceMin + greffeMin + immatriculation.beneficiairesEffectifs
+    e.treso -= coutImmatriculation
+    decaissements.push({
+      libelle: 'Immatriculation de la holding (annonce légale, greffe, RBE)',
+      montant: coutImmatriculation,
+    })
+    alertes.push(
+      `Holding créée par apport-cession : plus-value de ${Math.round(apport.plusValueEnReport)} € ` +
+        `placée en report d'imposition (art. 150-0 B ter) — le groupe est né, bienvenue en acte IV.`,
+    )
+  }
+
+  // Option pour l'intégration fiscale : engagement de 5 exercices (année d'option incluse).
+  if (
+    decisions.opterIntegrationFiscale === true &&
+    e.groupe?.holdingCreee === true &&
+    e.groupe.integrationFiscaleActive !== true
+  ) {
+    e.groupe.integrationFiscaleActive = true
+    e.groupe.anneeOptionIF = e.meta.annee
+    alertes.push(
+      `Option pour l'intégration fiscale exercée (exercice ${e.meta.annee}) : les dividendes des ` +
+        `filiales détenues à 95 % ou plus ne supportent plus qu'une quote-part de frais et charges de 1 %.`,
+    )
+  }
+
+  // Management fees : le joueur fixe le forfait MENSUEL facturé à une filiale.
+  if (decisions.verserManagementFees !== undefined && e.groupe !== undefined) {
+    const filialeFees = e.groupe.filiales.find(
+      (f) => f.id === decisions.verserManagementFees?.filialeId,
+    )
+    if (filialeFees !== undefined) {
+      filialeFees.managementFeesMensuels = Math.max(0, decisions.verserManagementFees.montant)
+    }
+  }
+
+  // FILIALES — flux mensuels : EBITDA seedé autour de la moyenne (± 15 %), trésorerie
+  // accumulée chez la filiale ; management fees décaissés chez la filiale, encaissés chez la
+  // mère et contrôlés contre l'acte anormal de gestion (managementFees, module holding).
+  if (e.groupe !== undefined && e.groupe.filiales.length > 0) {
+    let risqueFeesDuMois = 0
+    for (const filiale of e.groupe.filiales) {
+      const rngFiliale = rngTour.fork(`a4-filiale-${filiale.id}`)
+      const ebitdaMensuel =
+        filiale.ebitdaMensuelMoyen *
+        (1 + rngFiliale.range(-FILIALE_EBITDA_DISPERSION, FILIALE_EBITDA_DISPERSION))
+      filiale.treso += ebitdaMensuel
+      let fees = 0
+      if (filiale.managementFeesMensuels > 0) {
+        // Les fees ne peuvent pas mettre la filiale en trésorerie négative (design).
+        fees = Math.min(filiale.managementFeesMensuels, Math.max(0, filiale.treso))
+        if (fees > 0) {
+          filiale.treso -= fees
+          e.treso += fees
+          encaissements.push({ libelle: `Management fees — ${filiale.nom}`, montant: fees })
+          produitsGroupeImposablesMois += fees
+        }
+        const controleFees = managementFees({
+          montantAnnuel: filiale.managementFeesMensuels * MOIS_PAR_AN,
+          conventionEcrite: true,
+          prestationsReelles: true,
+          prixMarcheEstime: filiale.ca * MOIS_PAR_AN * FEES_PRIX_MARCHE_PCT_CA,
+        })
+        risqueFeesDuMois = Math.max(risqueFeesDuMois, controleFees.risqueRedressement)
+        if (!controleFees.deductibles) {
+          alertes.push(
+            `Management fees facturés à ${filiale.nom} hors de proportion avec le prix de ` +
+              `marché : acte anormal de gestion présumé — risque de redressement ` +
+              `${Math.round(controleFees.risqueRedressement * 100)} %.`,
+          )
+        }
+      }
+      fluxFiliales.set(filiale.id, { ebitdaMensuel, fees, dividende: 0 })
+    }
+    e.groupe.risqueRedressementFees = risqueFeesDuMois
+  }
+
+  // Dividende remonté d'une filiale : mère-fille (QPFC 5 %) ou intégration fiscale (QPFC 1 %)
+  // selon le régime actif et l'éligibilité — la QPFC rejoint le résultat imposable de la mère,
+  // l'IS additionnel tombe à la clôture annuelle.
+  if (decisions.remonterDividende !== undefined && e.groupe !== undefined) {
+    const filialeDividende = e.groupe.filiales.find(
+      (f) => f.id === decisions.remonterDividende?.filialeId,
+    )
+    if (filialeDividende !== undefined && decisions.remonterDividende.montant > 0) {
+      const dividende = Math.min(
+        decisions.remonterDividende.montant,
+        Math.max(0, filialeDividende.treso),
+      )
+      if (dividende > 0) {
+        filialeDividende.treso -= dividende
+        e.treso += dividende
+        encaissements.push({
+          libelle: `Dividende remonté — ${filialeDividende.nom}`,
+          montant: dividende,
+        })
+        const dureeDetentionMois = mois - filialeDividende.acquiseAuMois
+        let baseImposable: number
+        let regime: string
+        if (
+          e.groupe.integrationFiscaleActive === true &&
+          eligibleIntegration({ detentionPct: filialeDividende.detentionPct })
+        ) {
+          baseImposable = dividendeIntragroupeIntegre({ dividende }).baseImposable
+          regime = 'intégration fiscale (QPFC 1 %)'
+        } else if (
+          eligibleMereFille({ detentionPct: filialeDividende.detentionPct, dureeDetentionMois })
+        ) {
+          baseImposable = dividendeMereFille({ dividende }).baseImposable
+          regime = 'mère-fille (QPFC 5 %)'
+        } else {
+          // APPROX — filiale hors des deux régimes (détention ou durée insuffisante) :
+          // dividende intégralement réintégré au résultat imposable de la mère.
+          baseImposable = dividende
+          regime = 'droit commun (imposition intégrale)'
+        }
+        produitsGroupeImposablesMois += baseImposable
+        const flux = fluxFiliales.get(filialeDividende.id)
+        if (flux !== undefined) flux.dividende = dividende
+        alertes.push(
+          `Dividende de ${Math.round(dividende)} € remonté de ${filialeDividende.nom} — régime ` +
+            `${regime} : ${Math.round(baseImposable)} € réintégrés au résultat imposable ` +
+            `(IS à la clôture annuelle).`,
+        )
+      }
+    }
+  }
+
+  // M&A — due diligence : le budget d'audit module la fiabilité de révélation des squelettes.
+  if (decisions.lancerDueDiligence !== undefined && e.groupe !== undefined) {
+    const demandeDD = decisions.lancerDueDiligence
+    const cibleDD = (e.ciblesMA ?? []).find((c) => c.id === demandeDD.cibleId)
+    if (cibleDD === undefined) {
+      alertes.push(`Due diligence sans objet : aucune cible « ${demandeDD.cibleId} » à l'étude.`)
+    } else {
+      const budget = Math.max(0, demandeDD.budget)
+      if (budget > 0) {
+        e.treso -= budget
+        decaissements.push({ libelle: `Due diligence — ${cibleDD.nom}`, montant: budget })
+      }
+      const audit = dueDiligence({ cible: cibleDD, budgetAudit: budget, rng: rngTour.fork('a4-dd') })
+      if (audit.squelettesReveles.length > 0) {
+        for (const type of audit.squelettesReveles) {
+          const cle = type as keyof CibleMA['squelettesCaches']
+          const montantSquelette = cibleDD.squelettesCaches[cle] ?? 0
+          alertes.push(
+            `Due diligence — ${cibleDD.nom} : squelette révélé (${type}, ` +
+              `≈ ${Math.round(montantSquelette)} €) — le point sera purgé dans la négociation.`,
+          )
+          // APPROX — un squelette révélé avant le closing est réputé traité dans la
+          // négociation du prix : il ne suivra pas la filiale.
+          delete cibleDD.squelettesCaches[cle]
+        }
+      } else {
+        alertes.push(
+          `Due diligence — ${cibleDD.nom} : rien de notable au rapport ` +
+            `(fiabilité de l'audit ${Math.round(audit.fiabilite * 100)} %).`,
+        )
+      }
+    }
+  }
+
+  // M&A — offre ferme : négociation, LBO éventuel, closing, GAP par défaut, squelettes stockés.
+  if (decisions.faireOffre !== undefined && e.groupe !== undefined) {
+    const offre = decisions.faireOffre
+    const indexCible = (e.ciblesMA ?? []).findIndex((c) => c.id === offre.cibleId)
+    const cibleOffre = indexCible >= 0 ? e.ciblesMA?.[indexCible] : undefined
+    if (cibleOffre === undefined) {
+      alertes.push(`Offre sans objet : aucune cible « ${offre.cibleId} » à l'étude.`)
+    } else {
+      const negociation = negocierAcquisition({
+        cible: cibleOffre,
+        offre: offre.montant,
+        ...(offre.earnOutPct !== undefined ? { earnOutPct: offre.earnOutPct } : {}),
+        rng: rngTour.fork('a4-nego'),
+      })
+      if (!negociation.accepte) {
+        alertes.push(
+          `Offre refusée : le cédant de ${cibleOffre.nom} juge ${Math.round(offre.montant)} € ` +
+            `« sans rapport avec la qualité de l'actif » (prix demandé ${Math.round(cibleOffre.prixDemande)} €).`,
+        )
+      } else {
+        // LBO : dette senior structurée sur l'EBITDA de la cible (levier clampé aux bornes de
+        // marché), tirée au closing — taux au milieu de la fourchette GROWTH_2026.lbo (design).
+        if (
+          decisions.monterLBO !== undefined &&
+          decisions.monterLBO.cibleId === offre.cibleId &&
+          e.lboEnCours === undefined
+        ) {
+          const [tauxSeniorMin = 0, tauxSeniorMax = 0] = GROWTH_2026.lbo.tauxDetteSenior
+          const tauxLBO = (tauxSeniorMin + tauxSeniorMax) / 2
+          const lbo = structurerLBO({
+            ebitdaCible: cibleOffre.ebitdaAnnuel,
+            levier: decisions.monterLBO.levier,
+            tauxAnnuel: tauxLBO,
+            dureeAnnees: LBO_DUREE_ANNEES,
+          })
+          e.lboEnCours = {
+            detteRestante: lbo.detteSenior,
+            mensualite: lbo.mensualite,
+            tauxAnnuel: tauxLBO,
+            covenantSeuil: GROWTH_2026.lbo.covenantDetteNetteSurEbitdaMax,
+            waiversUtilises: 0,
+            brisConsecutifs: 0,
+          }
+          e.treso += lbo.detteSenior
+          encaissements.push({
+            libelle: 'Dette senior LBO tirée (holding de reprise)',
+            montant: lbo.detteSenior,
+          })
+          alertes.push(
+            `LBO monté : dette senior de ${Math.round(lbo.detteSenior)} € à ` +
+              `${(tauxLBO * 100).toFixed(1)} % sur ${LBO_DUREE_ANNEES} ans — le covenant dette ` +
+              `nette / EBITDA (≤ ${e.lboEnCours.covenantSeuil}) sera testé à chaque clôture.`,
+          )
+        }
+        e.treso -= negociation.cashUpfront
+        decaissements.push({
+          libelle: `Acquisition — ${cibleOffre.nom} (closing)`,
+          montant: negociation.cashUpfront,
+        })
+        const [, gapFenetreMax = 0] = GROWTH_2026.ma.gapActivationFenetreMois
+        const squelettesRestants = Object.entries(cibleOffre.squelettesCaches)
+          .filter((entree): entree is [string, number] => (entree[1] ?? 0) > 0)
+          .map(([type, montant]) => ({ type, montant }))
+        const nouvelleFiliale: FilialeEtat = {
+          id: cibleOffre.id,
+          nom: cibleOffre.nom,
+          archetypeId: cibleOffre.archetypeId,
+          detentionPct: 1, // design — les acquisitions du jeu portent sur 100 % du capital
+          ebitdaMensuelMoyen: cibleOffre.ebitdaAnnuel / MOIS_PAR_AN,
+          ca: cibleOffre.ebitdaAnnuel / MOIS_PAR_AN / FILIALE_MARGE_EBITDA_PCT_CA,
+          treso: 0,
+          detteFinanciere: 0,
+          managementFeesMensuels: 0,
+          acquiseAuMois: mois,
+          gap: {
+            plafondPctPrix: GAP_PLAFOND_PCT_PRIX_DEFAUT,
+            prixAcquisition: negociation.prixFinal,
+            dureeMois: gapFenetreMax,
+          },
+        }
+        if (squelettesRestants.length > 0) nouvelleFiliale.squelettesRestants = squelettesRestants
+        if (negociation.earnOut !== null) {
+          const differe = negociation.prixFinal - negociation.cashUpfront
+          nouvelleFiliale.earnOut = {
+            mensualite: differe / negociation.earnOut.dureeMois,
+            moisRestants: negociation.earnOut.dureeMois,
+          }
+          alertes.push(
+            `Earn-out : ${Math.round(differe)} € de complément de prix étalés sur ` +
+              `${negociation.earnOut.dureeMois} mois.`,
+          )
+        }
+        e.groupe.filiales.push(nouvelleFiliale)
+        e.ciblesMA?.splice(indexCible, 1)
+        const extensionAcquisitions = e as EtatEvenements
+        extensionAcquisitions.acquisitions = [
+          ...(extensionAcquisitions.acquisitions ?? []),
+          { id: nouvelleFiliale.id },
+        ]
+        // Contrôle des concentrations (seuils français) : alerte pédagogique à la notification.
+        const caGroupeAnnuel = caAnnuelConsolideApproche(e)
+        const caCibleAnnuel = nouvelleFiliale.ca * MOIS_PAR_AN
+        const concentration = controleConcentrations({
+          caMondialCumule: caGroupeAnnuel + caCibleAnnuel,
+          caFranceParties: [caGroupeAnnuel, caCibleAnnuel],
+        })
+        if (concentration.notificationRequise) {
+          alertes.push(
+            `Contrôle des concentrations : les seuils français sont franchis — l'opération ` +
+              `doit être notifiée à l'Autorité de la concurrence avant sa réalisation.`,
+          )
+        }
+        alertes.push(
+          `Closing signé — ${cibleOffre.nom} rejoint le groupe pour ${Math.round(negociation.prixFinal)} € ` +
+            `(GAP : ${Math.round(GAP_PLAFOND_PCT_PRIX_DEFAUT * 100)} % du prix sur ${gapFenetreMax} mois).`,
+        )
+      }
+    }
+  }
+
+  // Reprise à la barre : ouverte par l'événement d'acte IV dédié — actifs décotés par le
+  // tribunal, mais passif social repris avec les contrats de travail (le dilemme).
+  if (
+    decisions.reprendreALaBarre === true &&
+    e.groupe !== undefined &&
+    e.evenementsVus.includes('reprise-a-la-barre')
+  ) {
+    const rngBarre = rngTour.fork('a4-reprise')
+    const ebitdaCibleBarre = Math.max(
+      CIBLE_EBITDA_PLANCHER,
+      ebitdaAnnuelApproche(e) * REPRISE_EBITDA_PCT_JOUEUR,
+    )
+    const actifs = valorisationSimple({
+      ebitdaAnnuel: ebitdaCibleBarre,
+      multiple: multiplesSectoriels(e.entreprise.archetypeId),
+    })
+    const passifSocialRepris = actifs * REPRISE_PASSIF_SOCIAL_PCT_ACTIFS
+    const reprise = repriseALaBarre({
+      cible: { ebitdaAnnuel: ebitdaCibleBarre, actifs, passifSocialRepris },
+      rng: rngBarre,
+    })
+    e.treso -= reprise.prixCession
+    decaissements.push({ libelle: 'Reprise à la barre — prix de cession', montant: reprise.prixCession })
+    e.treso -= passifSocialRepris
+    decaissements.push({
+      libelle: 'Reprise à la barre — passif social repris',
+      montant: passifSocialRepris,
+    })
+    e.groupe.filiales.push({
+      id: `reprise-m${mois}`,
+      nom: 'Reprise à la barre (actifs du concurrent)',
+      archetypeId: e.entreprise.archetypeId,
+      detentionPct: 1, // le repreneur prend la totalité des actifs cédés
+      ebitdaMensuelMoyen: ebitdaCibleBarre / MOIS_PAR_AN,
+      ca: ebitdaCibleBarre / MOIS_PAR_AN / FILIALE_MARGE_EBITDA_PCT_CA,
+      treso: 0,
+      detteFinanciere: 0,
+      managementFeesMensuels: 0,
+      acquiseAuMois: mois,
+      // Pas de GAP : à la barre, le cédant est le tribunal — aucune garantie du vendeur.
+    })
+    alertes.push(
+      `Offre de reprise à la barre retenue : ${reprise.conditions.join(' · ')} — ` +
+        `prix de cession ${Math.round(reprise.prixCession)} €.`,
+    )
+  }
+
+  // Squelettes hérités des acquisitions : chaque mois, proba seedée qu'un passif caché se
+  // révèle — la GAP indemnise dans sa fenêtre (plafonnée), le reste est une perte sèche.
+  if (e.groupe !== undefined) {
+    for (const filiale of e.groupe.filiales) {
+      const squelettes = filiale.squelettesRestants
+      if (squelettes === undefined || squelettes.length === 0) continue
+      const rngSquelettes = rngTour.fork(`a4-squelette-${filiale.id}`)
+      const restants: { type: string; montant: number }[] = []
+      for (const squelette of squelettes) {
+        if (rngSquelettes.next() >= SQUELETTE_REVELATION_PROBA_MENSUELLE) {
+          restants.push(squelette)
+          continue
+        }
+        // APPROX — la mère fait l'avance du passif pour sa filiale (perte au niveau groupe).
+        e.treso -= squelette.montant
+        decaissements.push({
+          libelle: `Passif révélé — ${squelette.type} (${filiale.nom})`,
+          montant: squelette.montant,
+        })
+        const garantie =
+          filiale.gap !== undefined
+            ? activerGarantieActifPassif({
+                passifRevele: squelette.montant,
+                moisApresClosing: mois - filiale.acquiseAuMois,
+                gap: filiale.gap,
+              })
+            : { active: false, indemnisation: 0 }
+        if (garantie.indemnisation > 0) {
+          e.treso += garantie.indemnisation
+          encaissements.push({
+            libelle: `Indemnisation GAP — ${filiale.nom}`,
+            montant: garantie.indemnisation,
+          })
+        }
+        alertes.push(
+          `Squelette révélé chez ${filiale.nom} : ${squelette.type} de ${Math.round(squelette.montant)} € — ` +
+            (garantie.active
+              ? `la garantie d'actif-passif indemnise ${Math.round(garantie.indemnisation)} € (plafond du protocole).`
+              : `hors fenêtre de garantie : perte sèche.`),
+        )
+      }
+      if (restants.length > 0) filiale.squelettesRestants = restants
+      else delete filiale.squelettesRestants
     }
   }
 
@@ -618,9 +1097,16 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   // ————— 2. MARCHÉ —————
   const saison = facteurSaisonnier(e.saisonnalite, e.meta.moisCalendaire)
   e.macroCycle = evoluerMacroCycle(e.macroCycle, rngMarche)
+  // Guerre des prix (acte IV) : le facteur s'applique aux prix des CONCURRENTS sur une COPIE —
+  // les prix stockés restent intacts et sont donc restaurés d'eux-mêmes à l'expiration.
+  const facteurGuerre = facteurGuerreDesPrix(e)
+  const concurrentsMarche =
+    facteurGuerre === 1
+      ? e.concurrents
+      : e.concurrents.map((c) => ({ ...c, prix: c.prix * facteurGuerre }))
   const demande = calculerDemande({
     segments: e.segments,
-    concurrents: e.concurrents,
+    concurrents: concurrentsMarche,
     offreJoueur: {
       prix: e.entreprise.prixVente,
       prixReference: e.entreprise.prixReference,
@@ -743,7 +1229,44 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
 
   // Échéancier du mois (URSSAF le 5, prêts le 10, IS/CFE le 15, TVA le 20, pénalités le 25,
   // salaires le 28) — calculé AVANT la clôture : il s'appuie sur les compteurs du mois précédent.
-  const echeances = echeancesDuMois(e)
+  let echeances = echeancesDuMois(e)
+
+  // Procédure collective (acte IV) : pendant la période d'observation, les dettes antérieures
+  // sont GELÉES — les échéances PENALITE sortent de l'échéancier, l'encours est conservé tel
+  // quel (aucune majoration boule de neige) jusqu'au jugement.
+  const procedureEnObservation = e.procedure !== undefined
+  const penalitesGelees: LigneFlux[] = procedureEnObservation
+    ? e.compteurs.penalitesEnAttente.map((l) => ({ ...l }))
+    : []
+  if (procedureEnObservation) {
+    echeances = echeances.filter((echeance) => echeance.type !== 'PENALITE')
+  }
+
+  // Dette senior LBO : mensualité dans l'échéancier (dernier versement borné au solde + intérêts).
+  if (e.lboEnCours !== undefined && e.lboEnCours.detteRestante > 0) {
+    const interetsLBO = e.lboEnCours.detteRestante * (e.lboEnCours.tauxAnnuel / MOIS_PAR_AN)
+    echeances.push({
+      jour: JOUR_MENSUALITE_LBO,
+      libelle: LIBELLE_MENSUALITE_LBO,
+      type: 'PRET',
+      montant: Math.min(e.lboEnCours.mensualite, e.lboEnCours.detteRestante + interetsLBO),
+    })
+  }
+
+  // Earn-outs : mensualités de complément de prix dues aux cédants. Le compteur se décrémente
+  // à l'émission — une mensualité impayée vit ensuite dans la mécanique des impayés reportés.
+  for (const filialeEarnOut of e.groupe?.filiales ?? []) {
+    const earnOut = filialeEarnOut.earnOut
+    if (earnOut === undefined || earnOut.moisRestants <= 0) continue
+    echeances.push({
+      jour: JOUR_JALON_ANNUEL,
+      libelle: `Earn-out — ${filialeEarnOut.nom}`,
+      type: 'AUTRE',
+      montant: earnOut.mensualite,
+    })
+    earnOut.moisRestants -= 1
+    if (earnOut.moisRestants <= 0) delete filialeEarnOut.earnOut
+  }
 
   // ————— Échéances acte III : paie agrégée (R9), organigramme, seuils sociaux, jalons annuels —————
   const acte = acteCourant(e)
@@ -751,7 +1274,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   const effectifArrondi = Math.round(effectifCourant)
   const masseMensuelle = masseSalarialeBruteMensuelle(e)
 
-  if (acte === 3) {
+  if (acte >= 3) {
     // Paie des pools : coût employeur sur le brut moyen × ETP (coutEmployeur, A6).
     let netsPools = 0
     let chargesPools = 0
@@ -926,7 +1449,8 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     }
     e.scoreLegalite = clamp(e.scoreLegalite - PENALITE_LEGALITE_IMPAYE, 0, 100)
   }
-  e.compteurs.penalitesEnAttente = penalitesSuivantes
+  // Pendant l'observation d'une procédure collective, l'encours gelé reste dû tel quel.
+  e.compteurs.penalitesEnAttente = [...penalitesGelees, ...penalitesSuivantes]
 
   // Participation versée → climat social +5 (design, spec P4). Impayée : la dette vit
   // désormais dans la mécanique des pénalités reportées — pas de bonus de climat.
@@ -972,6 +1496,22 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     interetsPrets += avance.interets
     return avance.pret
   })
+
+  // Dette senior LBO : amortie seulement si la mensualité du mois a été payée (même règle que
+  // les prêts) — les intérêts rejoignent le résultat fiscal approché (charge déductible).
+  if (e.lboEnCours !== undefined) {
+    const mensualiteLBOPayee = paiement.payees.find((p) => p.libelle === LIBELLE_MENSUALITE_LBO)
+    if (mensualiteLBOPayee !== undefined) {
+      const interetsLBO = e.lboEnCours.detteRestante * (e.lboEnCours.tauxAnnuel / MOIS_PAR_AN)
+      const principalLBO = Math.max(0, mensualiteLBOPayee.montant - interetsLBO)
+      interetsPrets += interetsLBO
+      e.lboEnCours.detteRestante = Math.max(0, e.lboEnCours.detteRestante - principalLBO)
+      if (e.lboEnCours.detteRestante <= 0) {
+        delete e.lboEnCours
+        alertes.push('Dette senior LBO intégralement remboursée : le pool bancaire lève ses sûretés.')
+      }
+    }
+  }
 
   // ————— 4. ÉVÉNEMENTS —————
   // Pool complet (actes I-III) : le tirage reçoit l'effectif réel (tags effectifMin) et
@@ -1108,8 +1648,8 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   )
 
   // Vivier de directeurs : régénéré chaque mois (seedé, R6) tant qu'un poste est vacant en
-  // acte III — les candidats non recrutés ce mois-ci ne reviennent pas.
-  if (acteCourant(e) === 3) {
+  // acte III+ — les candidats non recrutés ce mois-ci ne reviennent pas.
+  if (acteCourant(e) >= 3) {
     const postesOccupes = new Set((e.directeurs ?? []).map((d) => d.poste))
     const postesVacants = POSTES_DIRECTEURS.filter((poste) => !postesOccupes.has(poste))
     if (postesVacants.length > 0) {

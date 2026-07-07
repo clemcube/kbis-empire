@@ -1,10 +1,11 @@
-// Moteur d'événements (actes I-II) — tirage pondéré déterministe et application pure des effets.
+// Moteur d'événements (actes I-IV) — tirage pondéré déterministe et application pure des effets.
 // Règle R5 : fonctions pures, zéro effet de bord, toute stochasticité passe par le Rng fourni,
 // aucune mutation des entrées (les états retournés sont de nouveaux objets).
 // Règle R1 : les seules valeurs légales référencées viennent de LEGAL_FR_2026 ; les paramètres
 // de DESIGN du tirage (probabilités, seuil d'acte) vivent dans src/data/events.ts.
 
 import type { Rng } from '../rng'
+import type { MoisDeJeu } from '../types'
 import type { EtatPartie, LigneFlux, RegimeTVAEtat } from '../sim/state'
 import type { Directeur, PosteDirecteur } from '../org/orgchart'
 import { LEGAL_FR_2026 } from '../../data/legalFR2026'
@@ -24,7 +25,42 @@ export interface ExtensionEtatActe3 {
   directeurs?: Directeur[]
 }
 
-export type EtatEvenements = EtatPartie & ExtensionEtatActe3
+/**
+ * Vue MINIMALE et structurelle d'une acquisition (acte IV) — le module M&A (engine/group)
+ * porte le type complet ; l'effet GAP_ACTIVEE n'a besoin que de ces champs. Tout type
+ * d'acquisition de l'intégrateur qui expose `id` reste assignable.
+ */
+export interface AcquisitionEvenements {
+  id: string
+  /** Fraction du prix d'acquisition révélée en passif caché (GAP) — cumulée, consommée par le module M&A. */
+  passifRevelePct?: number
+}
+
+/** Guerre des prix en cours : multiplicateur appliqué aux prix des CONCURRENTS tant que moisFin > mois courant. */
+export interface GuerreDesPrixActive {
+  facteurPrixConcurrents: number
+  moisFin: MoisDeJeu
+}
+
+/**
+ * Extension acte IV de l'état de partie — champs OPTIONNELS (compat sauvegardes P2-P4).
+ * Ce sont des SIGNAUX posés par les événements et consommés par l'intégrateur P5
+ * (turnResolver / engine/group) ; sans intégrateur, seules les alertes sont visibles.
+ */
+export interface ExtensionEtatActe4 {
+  /** Le banquier d'affaires a signalé une cible : l'intégrateur génère le dossier M&A au tour suivant. */
+  cibleMASignalee?: boolean
+  /** Un test de covenant est FORCÉ à la clôture du tour (bris de covenant — pool bancaire). */
+  covenantTestForce?: boolean
+  /** Acquisitions du groupe, la plus récente en dernier (vue structurelle — voir AcquisitionEvenements). */
+  acquisitions?: AcquisitionEvenements[]
+  /** Filiales détenues — sert de défaut au filtre `groupeRequis` quand le tirage ne reçoit pas `groupe`. */
+  filiales?: { id: string }[]
+  /** Guerre des prix active (GUERRE_DES_PRIX) — la plus récente remplace la précédente (design). */
+  guerreDesPrix?: GuerreDesPrixActive
+}
+
+export type EtatEvenements = EtatPartie & ExtensionEtatActe3 & ExtensionEtatActe4
 
 export type EffetEvenement =
   | { type: 'TRESO_DELTA'; montant: number }
@@ -48,6 +84,11 @@ export type EffetEvenement =
   | { type: 'DEPART_DIRECTEUR'; poste: PosteDirecteur }
   | { type: 'SUBVENTION'; libelle: string; montant: number }
   | { type: 'AUDIT_CAC' }
+  // ————— Effets acte IV (P5) —————
+  | { type: 'CIBLE_MA_SURGIT' }
+  | { type: 'GAP_ACTIVEE'; passifPct: number }
+  | { type: 'BRIS_COVENANT_TEST' }
+  | { type: 'GUERRE_DES_PRIX'; facteurPrixConcurrents: number; moisDuree: number }
 
 export interface ChoixEvenement {
   libelle: string
@@ -68,6 +109,8 @@ export interface EvenementDef {
     dateExacte?: string
     /** Effectif minimal (salariés) requis pour que l'événement soit éligible (acte III). */
     effectifMin?: number
+    /** L'événement exige un GROUPE constitué (holding/filiales) — filtré par le paramètre `groupe` du tirage (acte IV). */
+    groupeRequis?: boolean
   }
   poids: number
   unique: boolean
@@ -108,14 +151,15 @@ function cleMoisCourant(etat: EtatPartie): string {
 }
 
 /**
- * Acte dérivé de l'effectif (approximation P2, fallback P4 — l'acte RÉEL de la partie vient
- * de sim/acte.ts et se passe en paramètre) :
- * < seuilEffectifActe2 → acte 1 ; < seuilEffectifActe3 → acte 2 ; sinon acte 3.
+ * Acte dérivé de l'effectif (approximation P2, fallback P4/P5 — l'acte RÉEL de la partie vient
+ * de sim/acte.ts et se passe en paramètre) : < seuilEffectifActe2 → acte 1 ;
+ * < seuilEffectifActe3 → acte 2 ; < seuilEffectifActe4 → acte 3 ; sinon acte 4.
  */
 function acteDeriveDeLEffectif(effectif: number): number {
   if (effectif < TIRAGE_EVENEMENTS.seuilEffectifActe2) return 1
   if (effectif < TIRAGE_EVENEMENTS.seuilEffectifActe3) return 2
-  return 3
+  if (effectif < TIRAGE_EVENEMENTS.seuilEffectifActe4) return 3
+  return 4
 }
 
 // ————————————————————————————————— Tirage —————————————————————————————————
@@ -141,6 +185,9 @@ function tiragePondere(pool: EvenementDef[], rng: Rng, multPoidsNegatifs: number
  * à défaut, le nombre de salariés de l'état.
  * `acte` (optionnel, P4) : acte RÉEL de la partie (sim/acte.ts — une levée de fonds fait
  * passer en acte 3 sans franchir les 50) — à défaut, dérivé de l'effectif.
+ * `groupe` (optionnel, P5) : la partie a un groupe constitué (holding/filiales) — filtre le
+ * tag `groupeRequis`. À défaut, dérivé de l'état (`filiales` non vide) ; l'intégrateur P5
+ * passe la valeur RÉELLE.
  */
 export function tirerEvenements(input: {
   etat: EtatPartie
@@ -149,14 +196,17 @@ export function tirerEvenements(input: {
   multPoidsNegatifs: number
   effectif?: number
   acte?: number
+  groupe?: boolean
 }): EvenementDef[] {
   const { etat, defs, rng, multPoidsNegatifs } = input
   const effectif = input.effectif ?? etat.salaries.length
   const acte = input.acte ?? acteDeriveDeLEffectif(effectif)
+  const groupe = input.groupe ?? (((etat as EtatEvenements).filiales?.length ?? 0) > 0)
   const cleMois = cleMoisCourant(etat)
 
   const eligibles = defs.filter((def) => {
     if (!def.tags.actes.includes(acte)) return false
+    if (def.tags.groupeRequis === true && !groupe) return false
     if (def.tags.archetypes !== undefined && !def.tags.archetypes.includes(etat.entreprise.archetypeId)) return false
     if (def.tags.scoreLegaliteMax !== undefined && etat.scoreLegalite > def.tags.scoreLegaliteMax) return false
     if (def.tags.regimesTVA !== undefined && !def.tags.regimesTVA.includes(etat.entreprise.regimeTVA)) return false
@@ -380,6 +430,51 @@ export function appliquerEffets(input: {
         }
         break
       }
+      case 'CIBLE_MA_SURGIT': {
+        // Signal pur : l'intégrateur P5 (engine/group) génère le dossier de cible au tour
+        // suivant à partir du flag. L'alerte garantit un retour joueur même sans intégrateur.
+        etat.cibleMASignalee = true
+        alertes.push(
+          'Votre banquier d’affaires confirme avoir identifié une cible d’acquisition « présentant un profil de complémentarité remarquable ». Le dossier vous sera présenté au prochain tour.',
+        )
+        break
+      }
+      case 'GAP_ACTIVEE': {
+        // Un passif antérieur à la cession se révèle sur la DERNIÈRE acquisition : on le marque
+        // sur l'état (fraction du prix, cumulée) — l'indemnisation au titre de la garantie
+        // d'actif-passif est résolue par le module M&A (fenêtre GROWTH_2026.ma).
+        const acquisitions = etat.acquisitions
+        const derniere = acquisitions !== undefined ? acquisitions[acquisitions.length - 1] : undefined
+        if (derniere !== undefined) {
+          derniere.passifRevelePct = (derniere.passifRevelePct ?? 0) + effet.passifPct
+          alertes.push(
+            'Garantie d’actif-passif : un passif antérieur à la cession se révèle sur votre dernière acquisition. La mise en œuvre de la garantie est engagée auprès du cédant.',
+          )
+        } else {
+          alertes.push(
+            'Garantie d’actif-passif invoquée sans acquisition au bilan : votre avocat classe le dossier sans suite, non sans facturer l’ouverture de celui-ci.',
+          )
+        }
+        break
+      }
+      case 'BRIS_COVENANT_TEST': {
+        // Force une vérification de covenant à la clôture du tour (consommée par l'intégrateur LBO).
+        etat.covenantTestForce = true
+        alertes.push(
+          'Le pool bancaire exige un calcul contradictoire de vos ratios : le covenant sera testé à la clôture de ce tour.',
+        )
+        break
+      }
+      case 'GUERRE_DES_PRIX': {
+        // Les concurrents baissent leurs prix : multiplicateur sur LEURS prix, borné dans le
+        // temps. Design : une nouvelle guerre des prix remplace la précédente (le fonds le plus
+        // agressif donne le ton) — pas de cumul multiplicatif.
+        etat.guerreDesPrix = {
+          facteurPrixConcurrents: effet.facteurPrixConcurrents,
+          moisFin: etat.meta.mois + effet.moisDuree,
+        }
+        break
+      }
     }
   }
 
@@ -388,9 +483,27 @@ export function appliquerEffets(input: {
 
 // ————————————————————————————————— Effets temporisés —————————————————————————————————
 
-/** Retire les effets multiplicateurs arrivés à échéance (moisFin ≤ mois courant). Pur. */
-export function purgerEffetsExpires(etat: EtatPartie): EtatPartie {
-  return { ...etat, effetsActifs: etat.effetsActifs.filter((effet) => effet.moisFin > etat.meta.mois) }
+/**
+ * Retire les effets multiplicateurs arrivés à échéance (moisFin ≤ mois courant), guerre des
+ * prix comprise. Pur — générique pour préserver les extensions d'état des appelants P4/P5.
+ */
+export function purgerEffetsExpires<T extends EtatPartie>(etat: T): T {
+  const purge: T = { ...etat, effetsActifs: etat.effetsActifs.filter((effet) => effet.moisFin > etat.meta.mois) }
+  const guerre = (purge as EtatEvenements).guerreDesPrix
+  if (guerre !== undefined && guerre.moisFin <= etat.meta.mois) {
+    delete (purge as EtatEvenements).guerreDesPrix
+  }
+  return purge
+}
+
+/**
+ * Facteur de guerre des prix appliqué aux prix des CONCURRENTS (1 si aucune guerre active) —
+ * consommé par le module marché de l'intégrateur P5.
+ */
+export function facteurGuerreDesPrix(etat: EtatPartie): number {
+  const guerre = (etat as EtatEvenements).guerreDesPrix
+  if (guerre === undefined || guerre.moisFin <= etat.meta.mois) return 1
+  return guerre.facteurPrixConcurrents
 }
 
 /** Produit des facteurs actifs du type demandé (1 si aucun effet en cours). */

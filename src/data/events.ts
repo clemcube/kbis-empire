@@ -15,6 +15,8 @@ export const TIRAGE_EVENEMENTS = {
   seuilEffectifActe2: 10,
   /** P4 — acte 3 à partir de 50 salariés (aligné sur le seuil social GROWTH_2026.seuils.s50). */
   seuilEffectifActe3: 50,
+  /** P5 — acte 4 (fallback effectif) à partir de 250 salariés (aligné ETI, GROWTH_2026.seuils.s250) — l'acte RÉEL vient de sim/acte.ts. */
+  seuilEffectifActe4: 250,
   probaZero: 0.45,
   probaUn: 0.4,
   maxParMois: 2,
@@ -2645,5 +2647,856 @@ export const EVENTS_ACTE_3: EvenementDef[] = [
   },
 ]
 
-/** Pool complet (actes I-III) — les filtres de tags font le tri au tirage. */
-export const EVENTS_TOUS: EvenementDef[] = [...EVENTS_ACTES_1_2, ...EVENTS_ACTE_3]
+// ————————————————————————————————— Pool acte IV (P5) —————————————————————————————————
+// ETI de 250 à 999 salariés en croissance externe : holding, filiales, pool bancaire, fisc
+// de groupe. Les montants d'effets sont du DESIGN à l'échelle acte IV (six à sept chiffres) ;
+// les valeurs LÉGALES (seuils de concentration, covenants, régimes de groupe, fenêtre GAP)
+// restent des références vers GROWTH_2026 / LEGAL_FR_2026 — règle R1.
+
+const HOLDINGS = GROWTH_2026.holdings
+const INTEGRATION_FISCALE = HOLDINGS.integrationFiscale
+const CONCENTRATIONS = HOLDINGS.controleConcentrations
+const DUTREIL = HOLDINGS.pacteDutreil
+const APPORT_CESSION = HOLDINGS.apportCession150OBTer
+const LBO_2026 = GROWTH_2026.lbo
+const [GAP_FENETRE_MIN_MOIS, GAP_FENETRE_MAX_MOIS] = GROWTH_2026.ma.gapActivationFenetreMois
+const [OBSERVATION_RJ_MIN_MOIS, OBSERVATION_RJ_MAX_MOIS] = LEGAL_FR_2026.procedures.observationRJMois
+const [LEVIER_EBITDA_MIN, LEVIER_EBITDA_MAX] = LBO_2026.levierEbitda
+const [TAUX_SENIOR_MIN, TAUX_SENIOR_MAX] = LBO_2026.tauxDetteSenior
+
+// Affichage : fraction → pourcentage entier, nombre au format français, montant en millions.
+const pctEntier = (fraction: number): number => Math.round(fraction * 100)
+const nombreFR = (valeur: number): string => String(valeur).replace('.', ',')
+const enMillionsEuros = (montant: number): number => Math.round(montant / 1_000_000)
+
+export const EVENTS_ACTE_4: EvenementDef[] = [
+  // ————— M&A : cibles, garanties, complément de prix —————
+  {
+    id: 'banquier-affaires-cible',
+    titre: `Opportunité strictement confidentielle — projet « Campanule »`,
+    expediteur: `Votre banquier d'affaires — ligne directe, ton feutré`,
+    corps: `Votre banquier d'affaires « a immédiatement pensé à vous » : une société de votre secteur, dont l'actionnaire fondateur « aborde une réflexion patrimoniale », chercherait un adossement industriel. Le teaser anonymisé permet de l'identifier en huit secondes. Le multiple évoqué est qualifié de « raisonnable au regard des comparables », les comparables n'étant pas joints. Il attend votre retour « sans aucune pression », et rappellera demain.`,
+    tags: { actes: [4] },
+    poids: 7,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Signer le mandat et ouvrir le dossier`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Mandat du banquier d'affaires — forfait initial`, montant: 15_000 },
+          { type: 'CIBLE_MA_SURGIT' },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Demander le dossier « sans engagement », formule qui engage`,
+        effets: [{ type: 'CIBLE_MA_SURGIT' }, { type: 'ENERGIE_DELTA', delta: -2 }],
+      },
+      {
+        libelle: `Décliner : la croissance organique a ses vertus`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: 1 }],
+      },
+    ],
+  },
+  {
+    id: 'gap-passif-revele',
+    titre: `Découverte d'un passif antérieur à la cession — garantie d'actif-passif`,
+    expediteur: `Le directeur financier de votre dernière acquisition — porte fermée, voix basse`,
+    corps: `Un redressement URSSAF portant sur des exercices ANTÉRIEURS à la cession vient d'être notifié à votre filiale récemment acquise. Le protocole prévoit une garantie d'actif-passif mobilisable dans une fenêtre de ${GAP_FENETRE_MIN_MOIS} à ${GAP_FENETRE_MAX_MOIS} mois — vous êtes dedans, au jour près. Le cédant, joint par téléphone, « tombe des nues », position qu'il occupe confortablement depuis son voilier.`,
+    tags: { actes: [4], groupeRequis: true },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Mettre en œuvre la garantie, avocat en tête de cortège`,
+        effets: [
+          { type: 'GAP_ACTIVEE', passifPct: 0.15 },
+          { type: 'DEPENSE', libelle: `Contentieux — mise en œuvre de la garantie d'actif-passif`, montant: 25_000 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Négocier une transaction amiable avec le cédant`,
+        effets: [
+          { type: 'GAP_ACTIVEE', passifPct: 0.08 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'earn-out-conteste',
+    titre: `Mise en demeure — complément de prix (earn-out)`,
+    expediteur: `Le conseil du cédant de votre dernière acquisition — recommandé, pièces jointes nombreuses`,
+    corps: `Le cédant conteste le calcul du complément de prix : votre « EBITDA retraité » retraiterait, selon son conseil, « principalement l'earn-out de son client ». La mise en demeure réclame le solde, les intérêts, et « les égards contractuellement dus ». Une clause d'arbitrage figure page 74 du protocole, que chacun découvre avec un intérêt de circonstance.`,
+    tags: { actes: [4], groupeRequis: true },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Payer le complément réclamé et tourner la page`,
+        effets: [{ type: 'DEPENSE', libelle: `Complément de prix (earn-out) versé au cédant`, montant: 150_000 }],
+      },
+      {
+        libelle: `Saisir l'arbitre prévu au protocole`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Procédure d'arbitrage — complément de prix`, montant: 40_000 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Minorer l'EBITDA de la filiale par des refacturations internes`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -7 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -5 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'reprise-a-la-barre',
+    titre: `Appel d'offres de cession — votre concurrent en redressement judiciaire`,
+    expediteur: `L'administrateur judiciaire — avis publié, délais courts`,
+    corps: `Le tribunal de commerce a ouvert une procédure de redressement judiciaire à l'égard de votre concurrent historique, avec période d'observation de ${OBSERVATION_RJ_MIN_MOIS} à ${OBSERVATION_RJ_MAX_MOIS} mois. L'administrateur judiciaire invite les candidats repreneurs à déposer une offre portant sur les actifs, le carnet de commandes et « tout ou partie des salariés », sous trois semaines. Le dossier de présentation, préparé par le débiteur, décrit une entreprise prospère à un détail près.`,
+    tags: { actes: [4] },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Déposer une offre de reprise à la barre`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Offre de reprise à la barre — prix et engagements`, montant: 300_000 },
+          { type: 'DEMANDE_MULT', facteur: 1.12, moisDuree: 12 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+      {
+        libelle: `Ne viser que les clients orphelins, sans les murs`,
+        effets: [{ type: 'DEMANDE_MULT', facteur: 1.08, moisDuree: 6 }],
+      },
+      {
+        libelle: `S'abstenir — on ne danse pas sur les cendres`,
+        effets: [{ type: 'REPUTATION_DELTA', delta: 0.1 }],
+      },
+    ],
+  },
+  {
+    id: 'data-room-fuite',
+    titre: `Demande de commentaire — « Votre groupe en négociations exclusives ? »`,
+    expediteur: `Un journaliste économique — courriel à 18 h 47, bouclage à 20 h`,
+    corps: `La rédaction publiera demain un article affirmant que votre groupe négocie une acquisition « sous le nom de code Campanule ». La connaissance du nom de code restreint la liste des suspects aux personnes ayant accès à la data room, soit, d'après votre avocat, quarante-deux conseils, deux banques et un stagiaire. Le journaliste vous offre « l'opportunité de réagir », l'opportunité expirant à 20 h.`,
+    tags: { actes: [4] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `« Pas de commentaire », qui en dit long`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+          { type: 'DEMANDE_MULT', facteur: 0.97, moisDuree: 2 },
+        ],
+      },
+      {
+        libelle: `Assumer publiquement la stratégie de croissance externe`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -4 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Chercher la fuite, journaux d'accès à l'appui`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Enquête interne — fuite de la data room`, montant: 20_000 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -6 },
+        ],
+      },
+    ],
+  },
+
+  // ————— Dette : covenants, LBO, refinancement, notation —————
+  {
+    id: 'bris-covenant-pool',
+    titre: `Convocation par le pool bancaire — ratios de la documentation de crédit`,
+    expediteur: `La banque agent, pour le compte du pool — recommandé avec accusés multiples`,
+    corps: `Madame, Monsieur, l'examen de vos dernières remontées comptables laisse craindre un dépassement du ratio dette nette sur EBITDA stipulé à l'article 14.2 de la documentation de crédit (maximum contractuel : ${nombreFR(LBO_2026.covenantDetteNetteSurEbitdaMax)}). L'agent, agissant pour le compte des prêteurs, vous convie à une réunion de place afin d'examiner « les voies et moyens d'un retour à la conformité ». Les prêteurs vous remercient de votre coopération, formule dont ils ne mesurent pas l'ironie.`,
+    tags: { actes: [4], groupeRequis: true },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Présenter un plan d'atterrissage sincère`,
+        effets: [{ type: 'BRIS_COVENANT_TEST' }, { type: 'ENERGIE_DELTA', delta: -5 }],
+      },
+      {
+        libelle: `Négocier un waiver, moyennant commission`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Commission de waiver — pool bancaire`, montant: 40_000 },
+          { type: 'BRIS_COVENANT_TEST' },
+        ],
+      },
+      {
+        libelle: `Contester la méthode de calcul de l'EBITDA`,
+        effets: [
+          { type: 'BRIS_COVENANT_TEST' },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -3 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'demarchage-fonds-lbo',
+    titre: `Expression d'intérêt — opération de transmission avec effet de levier`,
+    expediteur: `Un fonds d'investissement — papier épais, vocabulaire onctueux`,
+    corps: `Le fonds « suit votre groupe avec admiration depuis plusieurs trimestres » et propose d'étudier une opération de transmission : holding de reprise, levier de ${LEVIER_EBITDA_MIN} à ${LEVIER_EBITDA_MAX} fois l'EBITDA, dette senior entre ${pctEntier(TAUX_SENIOR_MIN)} et ${pctEntier(TAUX_SENIOR_MAX)} %, et « un alignement d'intérêts total » — l'alignement étant entendu, à la lecture attentive, dans le sens de leurs intérêts. Un déjeuner est proposé, dans un restaurant dont la carte ne mentionne pas les prix.`,
+    tags: { actes: [4] },
+    poids: 5,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Ouvrir une data room et écouter le marché`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Conseils — étude de l'offre du fonds`, montant: 25_000 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+      {
+        libelle: `Décliner avec courtoisie et classer le papier épais`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: 1 }],
+      },
+      {
+        libelle: `Laisser filtrer l'intérêt du fonds pour tester votre valeur`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -6 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'refinancement-opportun',
+    titre: `Fenêtre de marché — proposition de refinancement de votre dette`,
+    expediteur: `Votre banque de référence — enthousiasme inhabituel, taux en baisse`,
+    corps: `Le marché du crédit s'est détendu : votre banque propose de refinancer la dette senior du groupe « à des conditions proches du bas de fourchette », soit ${pctEntier(TAUX_SENIOR_MIN)} %, sous réserve de frais de dossier « usuels » — adjectif qui, en matière bancaire, mérite toujours une lecture attentive. La proposition est valable « tant que la fenêtre reste ouverte », la banque se réservant la météo.`,
+    tags: { actes: [4], groupeRequis: true },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Refinancer et alléger la charge de la dette`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Frais de dossier — refinancement de la dette senior`, montant: 60_000 },
+          { type: 'COUT_MULT', facteur: 0.97, moisDuree: 12 },
+        ],
+      },
+      {
+        libelle: `Refinancer ET remonter un dividende exceptionnel (recap)`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Frais de dossier — refinancement avec recapitalisation`, montant: 60_000 },
+          { type: 'TRESO_DELTA', montant: 250_000 },
+          { type: 'COUT_MULT', facteur: 0.99, moisDuree: 12 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Conserver la dette actuelle par prudence`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: 1 }],
+      },
+    ],
+  },
+  {
+    id: 'agence-notation-perspective',
+    titre: `Révision de perspective — de « stable » à « négative »`,
+    expediteur: `L'agence de notation — communiqué, embargo levé à 7 h 00`,
+    corps: `L'agence maintient la note de crédit du groupe mais révise sa perspective de « stable » à « négative », invoquant « un appétit d'acquisitions durablement supérieur à la génération de trésorerie disponible ». La formule froisse, le communiqué circule, et vos prêteurs relisent leurs grilles de marge avec l'expression de gens qui viennent de trouver un argument.`,
+    tags: { actes: [4], groupeRequis: true },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Annoncer un plan de désendettement crédible`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.02, moisDuree: 6 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Roadshow rassurant auprès des prêteurs`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Roadshow créanciers — logistique et conseils`, montant: 25_000 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+          { type: 'COUT_MULT', facteur: 1.01, moisDuree: 6 },
+        ],
+      },
+    ],
+  },
+
+  // ————— Fisc de groupe : contrôles, régimes, montages —————
+  {
+    id: 'audit-fiscal-groupe',
+    titre: `Avis de vérification — périmètre d'intégration fiscale`,
+    expediteur: `DGFiP — Direction des vérifications nationales et internationales`,
+    corps: `Madame, Monsieur, nous vous informons qu'une vérification de comptabilité sera engagée à l'égard de la société mère de votre groupe ainsi que de l'ensemble des sociétés membres du périmètre d'intégration, conformément au livre des procédures fiscales. La brigade compétente examinera notamment les flux intragroupe, les conventions de trésorerie et la détermination du résultat d'ensemble. La Direction générale des Finances publiques vous remercie de votre coopération.`,
+    tags: { actes: [4], groupeRequis: true },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Mobiliser le cabinet fiscal et préparer la salle de réunion`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Honoraires d'assistance — vérification du groupe intégré`, montant: 45_000 },
+          { type: 'CONTROLE_FISCAL' },
+        ],
+      },
+      {
+        libelle: `Gérer en interne — le DAF a « déjà vécu ça »`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: -6 }, { type: 'CONTROLE_FISCAL' }],
+      },
+    ],
+  },
+  {
+    id: 'management-fees-contestees',
+    titre: `Proposition de rectification — conventions de prestations intragroupe`,
+    expediteur: `DGFiP — brigade de vérification, dossier « management fees »`,
+    corps: `Madame, Monsieur, le service entend remettre en cause la déductibilité des sommes versées par vos filiales à la société holding au titre de « prestations de direction générale ». Il est rappelé que de telles conventions supposent un écrit, des prestations effectivement rendues et un prix de marché — trois exigences dont votre dossier, en l'état, n'en satisfait au mieux qu'une. Vous disposez de trente jours pour présenter vos observations. La Direction générale des Finances publiques vous remercie de votre coopération.`,
+    tags: { actes: [4], groupeRequis: true },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Accepter la rectification et payer`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Rectification fiscale — management fees non déductibles`, montant: 120_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -5 },
+        ],
+      },
+      {
+        libelle: `Contester, étude de prix de marché à l'appui`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Avocat fiscaliste — contestation des management fees`, montant: 50_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -2 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+      {
+        libelle: `Régulariser les conventions pour l'avenir et transiger`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Transaction fiscale et refonte des conventions intragroupe`, montant: 80_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'integration-fiscale-option',
+    titre: `Note d'étape — option pour le régime de l'intégration fiscale`,
+    expediteur: `Votre expert-comptable — note de douze pages, conclusion en gras`,
+    corps: `Votre expert-comptable rappelle que le groupe remplit les conditions de l'intégration fiscale : détention d'au moins ${pctEntier(INTEGRATION_FISCALE.detentionMin)} % des filiales, option pour ${INTEGRATION_FISCALE.dureeOptionAnnees} ans, quote-part de frais et charges sur dividendes intragroupe réduite à ${pctEntier(INTEGRATION_FISCALE.qpfcDividendesIntragroupe)} % contre ${pctEntier(HOLDINGS.mereFille.qpfc)} % en régime mère-fille. La note conclut « l'option est recommandée », conclusion immédiatement suivie de trois pages de réserves.`,
+    tags: { actes: [4], groupeRequis: true },
+    poids: 4,
+    unique: true,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Opter pour l'intégration fiscale du groupe`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Honoraires — structuration de l'intégration fiscale`, montant: 30_000 },
+          // Design — économie d'IS de première année approchée en fraction du CA (proxy ;
+          // le régime réel est calculé par engine/group à partir de GROWTH_2026.holdings).
+          { type: 'TRESO_DELTA_PCT_CA_ANNUEL', pct: 0.004 },
+        ],
+      },
+      {
+        libelle: `Rester en régime mère-fille, simplicité d'abord`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: 1 }],
+      },
+    ],
+  },
+  {
+    id: 'pacte-dutreil-notaire',
+    titre: `Consultation notariale — transmission et pacte Dutreil`,
+    expediteur: `Votre notaire — rendez-vous « sans urgence aucune », donc urgent`,
+    corps: `Votre notaire attire votre attention sur le pacte Dutreil : un abattement de ${pctEntier(DUTREIL.abattement)} % sur la valeur des titres transmis, en contrepartie d'un engagement collectif de conservation de ${DUTREIL.engagementCollectifAnnees} ans puis d'un engagement individuel de ${DUTREIL.engagementIndividuelAnnees} ans. Il observe que « personne n'est éternel, pas même les fondateurs », aphorisme dont la facturation figure en fin de consultation.`,
+    tags: { actes: [4] },
+    poids: 3,
+    unique: true,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Signer l'engagement collectif de conservation`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Honoraires notariaux — pacte Dutreil`, montant: 12_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 1 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+      {
+        libelle: `Remettre la question à un avenir indéterminé`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: 1 }],
+      },
+    ],
+  },
+  {
+    id: 'apport-cession-tentation',
+    titre: `Montage patrimonial — apport-cession et report d'imposition`,
+    expediteur: `Votre conseiller en gestion de patrimoine — costume neuf, schéma fléché`,
+    corps: `Le conseiller expose le mécanisme de l'apport-cession : apport des titres à une holding, report d'imposition de la plus-value, cession possible sans déchéance après ${APPORT_CESSION.delaiCessionSansDecheanceAnnees} ans — et, en cas de cession anticipée, obligation de réinvestir ${pctEntier(APPORT_CESSION.reinvestissementMinPct)} % du produit dans un délai de ${APPORT_CESSION.delaiReinvestissementAnnees} ans dans une activité économique. Il précise que « tout est parfaitement légal », phrase qui appelle toujours une vérification.`,
+    tags: { actes: [4] },
+    poids: 3,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Structurer le montage dans les clous, conditions respectées`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Conseils — structuration de l'apport-cession`, montant: 18_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 1 },
+        ],
+      },
+      {
+        libelle: `« Réinvestir » dans un chalet meublé à la montagne`,
+        effets: [
+          { type: 'TRESO_DELTA', montant: 60_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -8 },
+        ],
+      },
+      {
+        libelle: `Décliner : la fiscalité simple a un charme discret`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: 1 }],
+      },
+    ],
+  },
+
+  // ————— Concurrence & marché —————
+  {
+    id: 'controle-concentrations',
+    titre: `Contrôle des concentrations — obligation de notification préalable`,
+    expediteur: `Autorité de la concurrence — service des concentrations`,
+    corps: `Madame, Monsieur, il apparaît que l'opération d'acquisition envisagée par votre groupe est susceptible de franchir les seuils de contrôle des concentrations : chiffre d'affaires mondial cumulé des parties supérieur à ${enMillionsEuros(CONCENTRATIONS.caMondialCumule)} millions d'euros et chiffre d'affaires en France d'au moins deux des parties supérieur à ${enMillionsEuros(CONCENTRATIONS.caFranceParPartie)} millions d'euros chacune. Dans ce cas, l'opération ne peut être réalisée avant notification et autorisation. L'Autorité vous remercie de votre coopération et vous rappelle que la réalisation anticipée constitue une infraction.`,
+    tags: { actes: [4], groupeRequis: true },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Notifier l'opération et suspendre le calendrier`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Avocats concurrence — dossier de notification`, montant: 60_000 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Réaliser d'abord, notifier ensuite (« gun jumping »)`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -10 },
+          { type: 'DEPENSE', libelle: `Sanction — réalisation anticipée d'une concentration`, montant: 200_000 },
+        ],
+      },
+      {
+        libelle: `Renoncer à l'opération`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: -2 }, { type: 'REPUTATION_DELTA', delta: -0.1 }],
+      },
+    ],
+  },
+  {
+    id: 'guerre-prix-fonds-predateur',
+    titre: `Grille tarifaire concurrente — baisse générale et assumée`,
+    expediteur: `Votre direction commerciale — note de veille, surlignée trois fois`,
+    corps: `Votre principal concurrent, récemment racheté par un fonds, vient de publier une grille tarifaire en baisse générale, « pour accélérer la consolidation du marché ». La note de veille qualifie la manœuvre de « non économiquement viable, donc temporaire, donc efficace », et conclut : « ils perdent de l'argent sur chaque vente mais se rattrapent sur le volume » — formule que personne, à ce stade, n'a osé corriger.`,
+    tags: { actes: [4] },
+    poids: 6,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Tenir les prix et défendre la valeur`,
+        effets: [
+          { type: 'GUERRE_DES_PRIX', facteurPrixConcurrents: 0.85, moisDuree: 6 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+        ],
+      },
+      {
+        libelle: `Riposter par une campagne commerciale massive`,
+        effets: [
+          { type: 'GUERRE_DES_PRIX', facteurPrixConcurrents: 0.85, moisDuree: 6 },
+          { type: 'DEPENSE', libelle: `Campagne commerciale — riposte à la guerre des prix`, montant: 80_000 },
+          { type: 'DEMANDE_MULT', facteur: 1.08, moisDuree: 3 },
+        ],
+      },
+      {
+        libelle: `Saisir l'Autorité pour prix abusivement bas`,
+        effets: [
+          { type: 'GUERRE_DES_PRIX', facteurPrixConcurrents: 0.85, moisDuree: 6 },
+          { type: 'DEPENSE', libelle: `Avocats — plainte pour prix abusivement bas`, montant: 30_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'presse-portrait-batisseur',
+    titre: `Demande d'entretien — portrait : « Le consolidateur discret »`,
+    expediteur: `Un quotidien économique — rubrique « Ceux qui font »`,
+    corps: `Un journaliste souhaite dresser votre portrait sous l'angle « bâtisseur d'empire à visage humain ». Le photographe demande une usine « photogénique et si possible en activité », les deux critères n'allant, précise-t-il, pas toujours ensemble. La rédaction promet une relecture des citations, promesse dont la valeur juridique reste débattue.`,
+    tags: { actes: [4] },
+    poids: 3,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Accepter, photo devant la ligne de production`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: 0.2 },
+          { type: 'DEMANDE_MULT', facteur: 1.05, moisDuree: 3 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+      {
+        libelle: `Décliner et cultiver le mystère`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: 1 }],
+      },
+    ],
+  },
+
+  // ————— Vie du groupe : hommes, systèmes, sites —————
+  {
+    id: 'incendie-usine',
+    titre: `Sinistre majeur — incendie du site de production`,
+    expediteur: `Le directeur du site, depuis le parking — puis votre assureur, depuis ses réserves`,
+    corps: `Un incendie s'est déclaré cette nuit dans l'atelier principal ; aucun blessé, l'équipe de nuit ayant évacué « dans le calme et par ordre d'ancienneté ». Le bâtiment est inexploitable. L'expert de la compagnie « passera dans les meilleurs délais », expression assurantielle désignant un futur indéterminé ; la franchise, les vétustés déduites et les pertes d'exploitation non couvertes restent, elles, immédiatement à votre charge.`,
+    tags: { actes: [4], effectifMin: 250 },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Activer le plan de continuité : locations de capacité et sous-traitance`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Plan de continuité d'activité — locations et sous-traitance`, montant: 350_000 },
+          { type: 'CAPACITE_MULT', facteur: 0.75, moisDuree: 3 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 4 },
+          { type: 'ENERGIE_DELTA', delta: -6 },
+        ],
+      },
+      {
+        libelle: `Attendre l'expertise avant tout engagement`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Franchise et premières mesures conservatoires — incendie`, montant: 150_000 },
+          { type: 'CAPACITE_MULT', facteur: 0.55, moisDuree: 5 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -6 },
+        ],
+      },
+      {
+        libelle: `Reconstruire en modernisant la ligne`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Reconstruction et modernisation du site incendié`, montant: 500_000 },
+          { type: 'CAPACITE_MULT', facteur: 0.6, moisDuree: 4 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'depart-groupe-concurrent',
+    titre: `Démissions coordonnées à la direction commerciale`,
+    expediteur: `Huit lettres identiques, même police, même date — le facteur n'a rien remarqué`,
+    corps: `Votre directeur commercial et sept cadres de son équipe démissionnent le même jour pour rejoindre votre concurrent, avec des demandes de réduction de préavis « pour convenances personnelles » remarquablement synchronisées. Les clauses de non-concurrence de leurs contrats sont, selon votre avocat, « d'une rédaction perfectible », l'imperfection étant antérieure à votre mandat mais désormais votre problème.`,
+    tags: { actes: [4], effectifMin: 250 },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Faire respecter les clauses de non-concurrence au tribunal`,
+        effets: [
+          { type: 'DEPART_DIRECTEUR', poste: 'COMMERCIAL' },
+          { type: 'DEPENSE', libelle: `Contentieux — clauses de non-concurrence`, montant: 35_000 },
+          { type: 'DEMANDE_MULT', facteur: 0.88, moisDuree: 4 },
+        ],
+      },
+      {
+        libelle: `Contre-offre générale de rétention`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Enveloppe de rétention — direction commerciale`, montant: 120_000 },
+          { type: 'COUT_MULT', facteur: 1.02, moisDuree: 12 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 3 },
+          { type: 'DEMANDE_MULT', facteur: 0.95, moisDuree: 2 },
+        ],
+      },
+      {
+        libelle: `Laisser partir et promouvoir la relève interne`,
+        effets: [
+          { type: 'DEPART_DIRECTEUR', poste: 'COMMERCIAL' },
+          { type: 'DEMANDE_MULT', facteur: 0.9, moisDuree: 3 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'fraude-dirigeant-filiale',
+    titre: `Rapport d'audit interne — irrégularités au sein d'une filiale`,
+    expediteur: `Votre directrice de l'audit interne — rapport relié, annexes accablantes`,
+    corps: `L'audit interne établit que le directeur général d'une de vos filiales a validé, deux exercices durant, les factures d'un prestataire de conseil domicilié à l'adresse personnelle de sa belle-sœur, pour des prestations dont la matérialité « n'a pas pu être documentée ». Les comptes remontés en consolidation présentent, selon le rapport, « un caractère créatif ». L'intéressé, sollicité, invoque « une organisation matricielle complexe ».`,
+    tags: { actes: [4], groupeRequis: true },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Révoquer, porter plainte et tout déclarer`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Révocation et dépôt de plainte — dirigeant de filiale`, montant: 40_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 3 },
+          { type: 'REPUTATION_DELTA', delta: -0.2 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Organiser un départ discret « pour raisons personnelles »`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -10 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Mandater un cabinet forensique, décision au prochain conseil`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Audit forensique — filiale`, montant: 60_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -2 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'fusion-si-derape',
+    titre: `Point d'étape — convergence des systèmes d'information du groupe`,
+    expediteur: `Le directeur du programme « ONE-ERP » — slide 112, intitulée « Risques résiduels »`,
+    corps: `La migration vers le système unique du groupe, budgétée sur six mois, entame son quatorzième. La paie de la filiale du sud est sortie en double, ce que les intéressés ont accueilli avec philosophie, puis en simple le mois suivant, ce qui a suscité moins de philosophie. Les stocks théoriques divergent des stocks réels « dans des proportions qui intéressent désormais l'audit ». L'intégrateur propose un avenant — son troisième — intitulé « Sécurisation de la trajectoire ».`,
+    tags: { actes: [4], groupeRequis: true },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Signer l'avenant et sécuriser la bascule`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Avenant n° 3 — programme ONE-ERP`, montant: 180_000 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Revenir aux anciens systèmes le temps de souffler`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Retour arrière contrôlé — systèmes historiques`, montant: 60_000 },
+          { type: 'CAPACITE_MULT', facteur: 0.9, moisDuree: 3 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Continuer en mode dégradé, promesse au prochain comité`,
+        effets: [
+          { type: 'CAPACITE_MULT', facteur: 0.85, moisDuree: 4 },
+          { type: 'COUT_MULT', facteur: 1.04, moisDuree: 4 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -8 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'debauchage-daf',
+    titre: `Démission du directeur financier — effet souhaité « au plus tôt »`,
+    expediteur: `Votre directeur financier — lettre sobre, carton déjà plié`,
+    corps: `Votre directeur financier rejoint un fonds d'investissement — « une opportunité qui ne se représentera pas », dit-il d'un poste consistant à évaluer des entreprises comme la vôtre. Le départ intervient en pleine clôture des comptes consolidés. Il propose « d'assurer la transition avec élégance » ; l'élégance est programmée sur deux semaines, jours fériés compris.`,
+    tags: { actes: [4], effectifMin: 250 },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Le libérer et promouvoir son adjointe`,
+        effets: [
+          { type: 'DEPART_DIRECTEUR', poste: 'FINANCE' },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Contre-offre substantielle, clôture oblige`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Contre-offre de rétention — directeur financier`, montant: 60_000 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'harmonisation-statuts-filiale',
+    titre: `Revendication d'harmonisation sociale — filiale nouvellement acquise`,
+    expediteur: `L'intersyndicale de la filiale — pétition jointe, 87 % de signatures`,
+    corps: `Les salariés de la filiale récemment intégrée au groupe demandent l'alignement de leurs avantages sur les accords de la maison mère : treizième mois, mutuelle de groupe et jours de fractionnement. La pétition s'ouvre sur « à situation égale, traitement égal », formule qu'aucun participant à la réunion n'a réussi à contredire de manière satisfaisante.`,
+    tags: { actes: [4], groupeRequis: true },
+    poids: 5,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Harmoniser dès cette année`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.03, moisDuree: 12 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 8 },
+        ],
+      },
+      {
+        libelle: `Maintenir le statu quo, juridiquement défendable`,
+        effets: [
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -8 },
+          { type: 'GREVE', joursParMois: 2, moisDuree: 1 },
+        ],
+      },
+      {
+        libelle: `Convergence étalée sur trois ans`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.01, moisDuree: 12 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'comite-groupe-comptes',
+    titre: `Ordre du jour du comité de groupe — point unique : « Stratégie et avenir des sites »`,
+    expediteur: `Le secrétaire du comité de groupe — convocation contresignée par cinq organisations`,
+    corps: `Le comité de groupe demande la présentation des comptes consolidés, la cartographie des acquisitions récentes « et leurs conséquences prévisibles sur l'emploi, site par site ». L'expert-comptable du comité a d'ores et déjà sollicité douze classeurs de documents, « dans un premier temps ». La convocation précise que la direction est attendue « au complet », l'adverbe étant souligné.`,
+    tags: { actes: [4], groupeRequis: true },
+    poids: 5,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Présenter les vrais chiffres, y compris les moins flatteurs`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: -3 }, { type: 'CLIMAT_SOCIAL_DELTA', delta: 6 }],
+      },
+      {
+        libelle: `Dérouler des slides sur « l'ambition collective »`,
+        effets: [{ type: 'CLIMAT_SOCIAL_DELTA', delta: -6 }],
+      },
+      {
+        libelle: `Envoyer le DAF seul avec les classeurs`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: -1 }, { type: 'CLIMAT_SOCIAL_DELTA', delta: -3 }],
+      },
+    ],
+  },
+  {
+    id: 'consolidation-retraitements',
+    titre: `Réserves des auditeurs — retraitements de consolidation`,
+    expediteur: `Le collège des commissaires aux comptes — courrier cosigné, ton égal`,
+    corps: `À l'issue de leurs travaux sur les comptes consolidés, vos commissaires aux comptes demandent la dépréciation partielle d'un écart d'acquisition « dont les hypothèses de flux futurs relèvent désormais du genre lyrique », ainsi que des provisions d'harmonisation sur la filiale acquise en fin d'exercice. À défaut de retraitement, la certification sera assortie de réserves, dont le libellé est déjà rédigé.`,
+    tags: { actes: [4], groupeRequis: true },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Passer les retraitements demandés`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Honoraires complémentaires — retraitements de consolidation`, montant: 35_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Négocier une « approche pragmatique » des écarts`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -4 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'fondation-entreprise',
+    titre: `Projet de fondation d'entreprise — dossier « Empreinte »`,
+    expediteur: `Votre directrice de la communication — moodboard inclus`,
+    corps: `La direction de la communication propose la création d'une fondation d'entreprise. Le dossier promet « du sens, de l'impact et un gain d'image mesurable », les trois étant présentés comme cumulables. Le budget prévisionnel comporte une ligne « frais de lancement » dont le montant excède la première année de dotation, ce que le dossier qualifie d'« investissement dans la crédibilité ».`,
+    tags: { actes: [4], effectifMin: 250 },
+    poids: 3,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Créer la fondation, dotation pluriannuelle`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Fondation d'entreprise — dotation initiale et lancement`, montant: 100_000 },
+          { type: 'REPUTATION_DELTA', delta: 0.3 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 4 },
+        ],
+      },
+      {
+        libelle: `Un mécénat ponctuel, sans structure dédiée`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Mécénat ponctuel — associations du territoire`, montant: 20_000 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+        ],
+      },
+      {
+        libelle: `Refuser : les actionnaires ont aussi des sentiments`,
+        effets: [{ type: 'REPUTATION_DELTA', delta: -0.1 }],
+      },
+    ],
+  },
+  {
+    id: 'siege-groupe-atrium',
+    titre: `Programme immobilier — futur siège du groupe, atrium compris`,
+    expediteur: `La direction de l'immobilier — perspective d'architecte, silhouettes humaines floues`,
+    corps: `La direction de l'immobilier propose de regrouper les fonctions support dans un siège unique : atrium végétalisé, rooftop « fédérateur » et salles de réunion baptisées de noms d'îles grecques. Le loyer est qualifié de « conforme au marché », le marché n'ayant, à la lecture du dossier, pas été formellement consulté. La perspective d'architecte montre un soleil oblique et des collaborateurs épanouis, deux éléments non contractuels.`,
+    tags: { actes: [4] },
+    poids: 3,
+    unique: true,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Signer le bail de prestige`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Aménagement du nouveau siège du groupe`, montant: 400_000 },
+          { type: 'COUT_MULT', facteur: 1.03, moisDuree: 24 },
+          { type: 'REPUTATION_DELTA', delta: 0.2 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 5 },
+        ],
+      },
+      {
+        libelle: `Rénover l'existant, ambition mesurée`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Rénovation des locaux actuels`, montant: 80_000 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Sobriété : télétravail et locaux actuels`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 0.98, moisDuree: 12 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -2 },
+        ],
+      },
+    ],
+  },
+]
+
+/** Pool complet (actes I-IV) — les filtres de tags font le tri au tirage. */
+export const EVENTS_TOUS: EvenementDef[] = [...EVENTS_ACTES_1_2, ...EVENTS_ACTE_3, ...EVENTS_ACTE_4]

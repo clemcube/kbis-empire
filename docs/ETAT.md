@@ -301,6 +301,154 @@ Dernière mise à jour : 2026-07-07 — P0 à P4 terminés, portes vertes (QA fi
   `/simulate` étendu à l'acte III glissent vers P6 (ligne « worker ») / P9 (équilibrage) —
   aucun critère de jouabilité P4 n'en dépend.
 
+### P5 — régimes fiscaux de groupe (fiscal-groupe) — 2026-07-07
+
+- **Moteur** : `src/engine/group/{mereFille,integrationFiscale,holding}.ts` (fonctions pures
+  R5/R6, zéro littéral légal R1 — tout vient de `GROWTH_2026.holdings` / `LEGAL_FR_2026.is`) :
+  `eligibleMereFille` (≥ 5 %, ≥ 24 mois), `dividendeMereFille` (QPFC 5 % à l'IS taux normal),
+  `eligibleIntegration` (≥ 95 %), `dividendeIntragroupeIntegre` (QPFC 1 %), `resultatEnsemble`
+  (somme algébrique, déficits imputés plafonnés aux profits, IS groupe via `calcIS` + flag
+  `pmeEligible`), `optionIntegration` (5 exercices, année d'option incluse, expire au terme),
+  `creerHolding` (150-0 B ter, PV en report), `verifierReport150OBTer` (cession < 3 ans →
+  réinvestissement ≥ 60 % sous 2 ans sinon déchéance — PV retournée, PFU chez l'intégrateur),
+  `pacteDutreil` (abattement 75 %), `managementFees` (3 causes de rejet, seuil 1,5× prix de
+  marché et coefficients de risque = DESIGN commentés).
+- **Tests : +39 verts** — goldens T14-T15 TELS QUELS + 37 unitaires (bornes exactes
+  5 %/95 %/23-24 mois, résultat d'ensemble 2 profits + 1 déficit / déficits > profits /
+  périmètre vide, option 5 ans aux 4 positions, 150-0 B ter les 4 chemins + délai ouvert,
+  Dutreil, management fees 3 causes + cumul borné à 1 + seuil strict, clamps négatifs,
+  pureté sur entrées gelées). Suite complète 756/0, typecheck, audit-legal verts.
+- **LIMITES.md** : section « Régimes fiscaux de groupe (P5) » (durée mère-fille acquise,
+  QPFC au taux normal, retraitements d'intégration non modélisés, option non tacite,
+  prix de revient nul 150-0 B ter, causes de fin de report partielles, engagements Dutreil
+  supposés, coefficients management fees design).
+- Le branchement dans le turnResolver (déficit d'ensemble reporté, imposition PFU de la PV
+  déchue, risque de redressement des fees tiré au rng) relève du lot d'intégration P5.
+
+### P5 — LBO & M&A (fiscal-groupe) — 2026-07-07
+
+- **Moteur** (fonctions pures R5/R6, zéro littéral légal R1 — bornes de levier, seuil de
+  covenant, fenêtre GAP et seuils de concentration depuis `GROWTH_2026.lbo/ma/holdings`) :
+  `src/engine/finance/lbo.ts` — `structurerLBO` (dette = EBITDA × levier clampé aux bornes
+  `levierEbitda`, annuités constantes, tableau annuel, mensualité = annuité/12 APPROX),
+  `verifierCovenant` (dette nette/EBITDA ≤ 4,5 de la donnée, EBITDA ≤ 0 → ratio ±∞/0),
+  `brisDeCovenant` (2 options : WAIVER 0,5-1 % de la dette croissant avec la gravité —
+  DESIGN — ou PERTE_CONTROLE ; ratio dans les clous → aucune) ;
+  `src/engine/finance/valuation.ts` — `valorisationEbitda` (multiple × prime de contrôle /
+  décote de minorité, plancher 0), `multiplesSectoriels` (table DESIGN 4-8×, SaaS 8×,
+  défaut 6×, tous archétypes couverts) ; `src/engine/group/manda.ts` — `genererCible`
+  (prix = multiple sectoriel ± 20 % seedé, squelettes passif fiscal / litige prud'homal à
+  30 % pour 5-25 % du prix, ordre de tirage figé), `dueDiligence` (fiabilité linéaire
+  40 → 90 % à 1,5 % du prix — DESIGN), `negocierAcquisition` (acceptation ≥ 90 %, earn-out
+  clampé ≤ 50 % réduisant `cashUpfront`, durée seedée 12-24 mois DESIGN),
+  `activerGarantieActifPassif` (durée clampée à la fenêtre légale 12-36 mois, indemnisation
+  min(passif, plafond % × prix)), `controleConcentrations` (150 M€ mondial ET ≥ 2 parties
+  > 50 M€ France, seuils stricts), `integrationPostAcquisition` (1 + synergies ≤ 30 % −
+  choc × 20 %, borné [0,8 ; 1,3] DESIGN).
+- **Tests : +39 verts** — goldens T17/T18 TELS QUELS (+ bis) + 35 unitaires : tableau LBO
+  (dette finale 0 ± 1 €, Σ principal = dette, intérêts recalculés ligne à ligne, taux nul),
+  clamp du levier aux 2 bornes, covenant exactement au seuil / +1 € / EBITDA ≤ 0, bris → 2
+  options et coût croissant plafonné, valorisation prime/décote/plancher, multiples bornés
+  4-8 pour TOUS les archétypes, cible seedée déterministe (2 runs égaux, prix borné ± 20 %,
+  squelettes ~30 % sur 400 seeds et montants 5-25 %), due diligence (fiabilités exactes
+  0,4/0,65/0,9, révélation ~90 % vs ~40 % sur 300 seeds, cible saine → rien), négociation
+  89 % refusée / 90 % acceptée, earn-out (cash réduit, clamp 50 %, durée bornée), GAP
+  (dernier mois inclus, clamps 60 → 36 et 6 → 12 mois, passif nul inerte), concentrations
+  4 combinaisons + seuils exacts, intégration bornée, pureté (cible gelée). Audit-legal vert.
+- **LIMITES.md** : section « LBO & M&A (P5) » (mensualité APPROX, taux non clampé, waiver
+  design, multiples de marché, seuil 90 % sans contre-offre, earn-out = différé de cash,
+  GAP sans franchise, seuils UE de concentration non couverts, synergies en une fois).
+- Hors périmètre de ce lot : échecs préexistants de lots parallèles en cours —
+  `eventEngine` (`seuilEffectifActe4` absent de `TIRAGE_EVENEMENTS`, typecheck + 4 tests)
+  et `consolidation.test.ts` (1 test). Le branchement turnResolver (décaissement de la
+  dette LBO, closing, earn-out et GAP dans la boucle) relève du lot d'intégration P5.
+
+### P5 — consolidation & procédures collectives (lead-dev) — 2026-07-07
+
+- **Moteur** (fonctions pures R5/R6, zéro littéral légal R1 — fenêtre des 45 jours, bornes
+  d'observation 6-18 mois et plafond de plan 10 ans depuis `LEGAL_FR_2026.procedures`) :
+  `src/engine/finance/consolidation.ts` — `consoliderGroupe` (intégration globale à détention
+  STRICTEMENT > 50 % — design ; élimination des ventes internes/management fees du CA ET de
+  l'EBITDA — APPROX modèle à flux uniques portés par l'émetteur ; dividendes intragroupes
+  neutralisés au seul résultat ; intérêts minoritaires = Σ résultat filiale × (1 − détention) ;
+  résultat consolidé = part du groupe ; détention ≤ 50 % exclue avec note
+  `exclusionsMiseEnEquivalence` — mise en équivalence non modélisée, APPROX),
+  `ratioDetteNetteEbitda` (covenants — mêmes conventions dégénérées que `verifierCovenant` :
+  dette nette ≤ 0 → 0, EBITDA ≤ 0 avec dette → +∞, valeur à ne pas persister) ;
+  `src/engine/legal/collectiveProcedures.ts` — `optionsDisponibles` (amiable + sauvegarde
+  AVANT cessation ; après : RJ/LJ quelle que soit l'ancienneté), `sanctionDirigeantEncourue`
+  (flag strict > 45 j légaux), `ouvrirRedressement` (observation seedée dans la fourchette
+  légale, plafond de plan légal), `resoudreRedressement` (design déterministe : excédent
+  d'observation désendette avant jugement — APPROX ; EBITDA ≤ 0 → LIQUIDATION ; ratio ≤ 10 →
+  PLAN_CONTINUATION ⌈ratio⌉ années sans abandon ; sinon CESSION avec abandon = fraction
+  insoutenable), `repriseALaBarre` (décote 30-60 % seedée — design, ≥ milieu de fourchette si
+  EBITDA ≤ 0 ; conditions : passif social repris + maintien de l'emploi — le dilemme).
+- **Tests : +30 verts** (`tests/engine/finance/consolidation.test.ts` 14,
+  `tests/engine/legal/collectiveProcedures.test.ts` 16) — groupe 1 mère + 2 filiales 80/60 %
+  + 1 à 50 % avec flux croisés (éliminations exactes 510 k exploitation + 200 k dividendes,
+  minoritaires 100 k, dette nette, part du groupe), seuil 50 % strict (50 % exclue, 50 % + ε
+  intégrée avec bascule des éliminations), flux vers tiers/filiale exclue jamais éliminés,
+  groupe sans filiale, ratio covenant vs `GROWTH_2026.lbo` + cas dégénérés, pureté (entrées
+  gelées) ; options par fenêtre (avant cessation / j+30 / j+50), sanction à la borne exacte
+  45/46 j, observation bornée 20 seeds + déterminisme, RJ → plan si soutenable (ratio 4, au
+  plafond exact 10, dette apurée → 1 an min), cession abandon 0,5 exact, liquidation,
+  reprise à la barre (prix borné 40-70 % des actifs 20 seeds, déterminisme R6, conditions du
+  dilemme, cible en perte ≤ 55 % et jamais plus chère qu'une saine, pureté).
+- **Suite complète 821/0** (69 fichiers), typecheck, audit-legal verts — les échecs
+  transitoires signalés par le lot LBO (`seuilEffectifActe4`, 1 test consolidation) sont
+  résorbés : le premier par la livraison du lot événements, le second corrigé ici (attendu
+  de test, pas le moteur). Goldens intouchés (T14-T15/T17/T18 verts tels quels).
+- **LIMITES.md** : section « Consolidation & procédures collectives (P5) » (flux à écriture
+  unique, mise en équivalence absente, minoritaires sur le seul résultat, ratio non
+  persistable, conciliation simplifiée avant cessation, sanction = flag, résolution RJ
+  déterministe sans classes de créanciers, gating acte IV de la reprise côté intégrateur).
+- Le branchement turnResolver (conso mensuelle du groupe, déclenchement cessation →
+  procédures, reprise à la barre comme cible M&A) relève du lot d'intégration P5.
+
+### P5 — événements acte IV + nouveaux effets (auteur-events) — 2026-07-07
+
+- **Moteur** (`engine/events/eventEngine.ts`, étendu sans casser P2-P4) : 4 nouveaux effets —
+  `CIBLE_MA_SURGIT` (flag `cibleMASignalee` + alerte : l'intégrateur génère le dossier de
+  cible), `GAP_ACTIVEE { passifPct }` (marque la DERNIÈRE acquisition, `passifRevelePct`
+  cumulé ; no-op + alerte sans acquisition), `BRIS_COVENANT_TEST` (flag `covenantTestForce`,
+  test de covenant forcé à la clôture), `GUERRE_DES_PRIX { facteurPrixConcurrents, moisDuree }`
+  (effet actif sur les prix des CONCURRENTS — champ `guerreDesPrix`, lu par le nouveau
+  `facteurGuerreDesPrix`, purgé par `purgerEffetsExpires` devenu générique
+  `<T extends EtatPartie>`). `ExtensionEtatActe4` (champs optionnels JSON purs — compat
+  sauvegardes) ; nouveau tag `groupeRequis` filtré par le paramètre optionnel `groupe` du
+  tirage (défaut : `filiales` non vide) ; acte 4 en fallback effectif ≥
+  `TIRAGE_EVENEMENTS.seuilEffectifActe4` (250, design aligné ETI s250).
+- **Données** (`src/data/events.ts`, les 103 existants intacts) : **27 événements acte IV
+  réels** (pool total 130), ETI 250-999, ton courrier administratif pince-sans-rire. Tous les
+  imposés présents : `banquier-affaires-cible` (CIBLE_MA_SURGIT), `gap-passif-revele`
+  (fenêtre GROWTH_2026.ma référencée), `bris-covenant-pool` (covenant dette/EBITDA référencé),
+  `controle-concentrations` (seuils GROWTH_2026.holdings référencés),
+  `guerre-prix-fonds-predateur`, `incendie-usine` (DEPENSE six chiffres + CAPACITE_MULT),
+  `demarchage-fonds-lbo` (levier et taux GROWTH_2026.lbo référencés),
+  `depart-groupe-concurrent`, `fraude-dirigeant-filiale`, `fusion-si-derape`,
+  `audit-fiscal-groupe` (CONTROLE_FISCAL), `management-fees-contestees` (SCORE_LEGALITE +
+  DEPENSE), `reprise-a-la-barre` (observation RJ référencée), `comite-groupe-comptes`,
+  `refinancement-opportun` + 12 de plume (earn-out contesté, fuite de data room, option
+  d'intégration fiscale, pacte Dutreil, apport-cession 150-0 B ter, débauchage du DAF,
+  perspective de notation, retraitements de consolidation, harmonisation sociale de filiale,
+  fondation, siège à atrium, portrait de presse). `EVENTS_TOUS` couvre désormais les
+  actes I-IV.
+- **Tests : 854 verts / 0 rouge (suite complète, 69 fichiers)** — +19 complétude data (pool
+  ≥ 25 et ≥ 128 au total, ids uniques inter-pools, 15 imposés par id, actes ⊆ {3, 4} avec 4
+  obligatoire, `groupeRequis` posé/absent où attendu, GAP et guerre des prix bornées,
+  dilemmes vérifiés par id, 4 nouveaux effets tous mobilisés, seuil d'acte 4 aligné s250) ;
+  +13 moteur (acte 4 dérivé 300 vs 100, `groupeRequis` explicite et dérivé des filiales,
+  amorce de groupe tirable sans groupe, pureté des 4 effets, flags posés + alertes, GAP
+  cumulée sur la dernière acquisition et no-op sans acquisition, guerre des prix
+  active/expirée/purgée/remplacée, facteur 1 sur état P2/P3). Typecheck, audit-legal et
+  build verts ; goldens intouchés (T14-T18 verts tels quels).
+- **LIMITES.md** : section « Événements acte IV (P5) » (fallback d'acte, dérivation du filtre
+  groupe, effets « signaux » sans intégrateur, GAP résolue par le module M&A, remplacement de
+  la guerre des prix, montants de design ETI, proxy d'économie d'IS de l'option d'intégration).
+- Hors périmètre de ce lot (rappels) : branchement des flags et de `facteurGuerreDesPrix`
+  dans le turnResolver et le marché (lot d'intégration P5), `dialogues.ts` (≥ 30
+  répliques/persona — P7 avec la couche IA), textes du codex (P8).
+
 ## Prochaine étape : P5 (acte IV)
 
 Holding, intégration fiscale, M&A, LBO, consolidation. Rappels notés : anomalie

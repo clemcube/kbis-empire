@@ -388,6 +388,142 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
 - **Bannette** : indexe désormais `EVENTS_TOUS` (actes I-III) — un pli d'acte III trouvé dans
   `evenementsEnAttente` se rend comme les autres.
 
+## Régimes fiscaux de groupe (P5 — engine/group/ : holding, mereFille, integrationFiscale)
+
+- **Mère-fille — condition de durée** : en droit, l'engagement de conservation de 2 ans suffit
+  (l'exonération s'applique dès la première distribution, sous condition résolutoire) —
+  `eligibleMereFille` la modélise comme une ancienneté de détention ACQUISE (≥ 24 mois révolus).
+- **Mère-fille — taux sur la QPFC** : la quote-part de 5 % est toujours imposée au taux normal
+  de l'IS (aligné golden T14), même si la mère est éligible au taux réduit PME sur cette fraction.
+- **Intégration fiscale — éligibilité** : seuil de détention (95 %) seul — détention
+  directe/indirecte, exercices coïncidents et accord de la filiale non modélisés.
+- **Résultat d'ensemble** : somme algébrique pure des résultats fiscaux — les retraitements de
+  l'intégration (neutralisation des abandons de créances, subventions intragroupes, plus-values
+  de cessions internes, amendement Charasse) ne sont pas modélisés ; le déficit d'ensemble
+  résiduel (report en avant du groupe) est à porter par l'intégrateur (turnResolver P5).
+- **Option d'intégration** : en droit, tacite reconduction par périodes de 5 exercices —
+  modélisée comme EXPIRANT au terme (le joueur renouvelle explicitement) ; l'année d'option
+  compte comme premier exercice couvert ; inactive avant l'année d'option.
+- **150-0 B ter — prix de revient** : supposé nul (société créée au nominal symbolique) —
+  la PV en report de `creerHolding` égale la valorisation d'apport entière.
+- **150-0 B ter — causes de fin de report** : seule la cession < 3 ans sans réinvestissement
+  ≥ 60 % dans les 2 ans est modélisée — donation, transfert de domicile fiscal, remboursement
+  d'apports non couverts ; tant que le délai de réinvestissement court, le report est
+  provisoirement maintenu (la déchéance n'est constatée qu'à son expiration) ; l'imposition de
+  la PV déchue (PFU) est appliquée par l'intégrateur, la fonction retourne le montant.
+- **Pacte Dutreil** : abattement de 75 % appliqué sans vérifier les engagements de conservation
+  (2 ans collectif + 4 ans individuel, suivis par l'intégrateur) ; le barème des DMTG et la
+  réduction de droits éventuelle ne sont pas appliqués ici.
+- **Management fees** : la jurisprudence de l'acte anormal de gestion est réduite à trois causes
+  binaires (convention écrite, prestations réelles, prix de marché — exigences A13) ; le seuil
+  de surfacturation (1,5× le prix de marché, strict) et les coefficients de risque de
+  redressement (0,05 / 0,6 / 0,7 / 0,9, combinés par max) sont des paramètres de DESIGN,
+  pas des règles chiffrées.
+
+## LBO & M&A (P5 — engine/finance/lbo.ts, engine/finance/valuation.ts, engine/group/manda.ts)
+
+- **Amortissement LBO annuel** : annuités constantes A = D × r / (1 − (1 + r)^−n) sur un
+  tableau ANNUEL ; la mensualité est l'annuité / 12 (`// APPROX` — pas de capitalisation
+  mensuelle, le tableau reste la référence). Taux nul → amortissement linéaire. Le taux
+  d'intérêt n'est PAS clampé aux bornes de marché `GROWTH_2026.lbo.tauxDetteSenior`
+  (seul le levier l'est, aux bornes `levierEbitda`) : le taux négocié est fourni par
+  l'appelant. Pas de tranche mezzanine ni de cash sweep — dette senior unique.
+- **Covenant** : EBITDA nul ou négatif → ratio +∞ si la dette nette est positive (bris
+  certain), 0 sinon — convention de DESIGN, les contrats réels traitent ce cas par des
+  clauses ad hoc. Coût du waiver 0,5-1 % de la dette restante, croissant linéairement avec
+  le dépassement relatif du seuil (plein à +50 %) — pur DESIGN, pas une grille de place.
+- **Multiples sectoriels** (`valuation.ts`) : table de DESIGN 4-8× par archétype (SaaS 8×,
+  fonds de commerce locaux 4×), défaut 6× hors table — conventions de marché, pas des
+  valeurs légales ; prime de contrôle / décote de minorité fournies par l'appelant, non
+  bornées par le moteur ; plancher de valorisation à 0 (EBITDA négatif → invendable).
+- **Génération de cibles M&A** : prix demandé = valorisation sectorielle ± 20 % seedée ;
+  deux squelettes possibles seulement (passif fiscal, litige prud'homal), chacun présent à
+  30 % pour 5-25 % du prix — paramètres de DESIGN. L'EBITDA de la cible est exactement
+  celui transmis (`ebitdaVendeur`), sans retraitement de due diligence financière.
+- **Due diligence** : fiabilité linéaire de 40 % (budget nul) à 90 % (budget ≥ 1,5 % du
+  prix), chaque squelette révélé indépendamment — DESIGN ; même un audit gratuit « entend
+  des rumeurs » (40 %), et un budget illimité laisse ~10 % de squelettes indétectables.
+- **Négociation** : seuil d'acceptation unique à 90 % du prix demandé, sans contre-offre ni
+  aléa de négociation (le rng ne sert qu'à la durée de l'earn-out, 12-24 mois DESIGN) ;
+  earn-out plafonné à 50 % du prix, modélisé comme simple différé de cash (`cashUpfront`) —
+  les conditions de performance et la comptabilisation IFRS du complément de prix ne sont
+  pas modélisées ; refus → `prixFinal` 0 (l'offre est simplement perdue).
+- **GAP** : la durée négociée est clampée dans la fenêtre de place
+  `GROWTH_2026.ma.gapActivationFenetreMois` (12-36 mois) ; indemnisation = min(passif,
+  plafond % × prix), sans franchise ni seuil de déclenchement (« de minimis ») ni
+  dégressivité dans le temps ; garantie inerte si aucun passif n'est révélé.
+- **Contrôle des concentrations** : seuls les seuils français de droit commun (L430-2 :
+  150 M€ mondial cumulé ET ≥ 2 parties > 50 M€ en France, stricts) sont testés — pas les
+  seuils UE (règlement 139/2004), ni le régime distribution/outre-mer, ni le renvoi
+  article 22 ; la notification est un booléen, l'instruction (phase 1/2, remèdes) relève
+  de la boucle de jeu.
+- **Intégration post-acquisition** : facteur d'EBITDA combiné = 1 + synergies (clampées à
+  +30 %) − choc de culture × 20 % max, borné de fait à [0,8 ; 1,3] — pur DESIGN, appliqué
+  en une fois (pas de montée en charge progressive des synergies).
+
+## Consolidation & procédures collectives (P5 — engine/finance/consolidation.ts, engine/legal/collectiveProcedures.ts)
+
+- **Modèle de flux intragroupe à écriture unique** (`// APPROX`) : chaque flux n'existe qu'une
+  fois dans les comptes d'entrée, porté par l'ÉMETTEUR (produit dans son CA/EBITDA pour
+  VENTES/MANAGEMENT_FEES) — la contrepartie ne porte pas la charge miroir. L'élimination
+  retranche donc le montant du CA ET de l'EBITDA consolidés, là où une consolidation réelle
+  (produit + charge en doublon) laisserait l'EBITDA de somme inchangé hors marge en stock.
+- **Mise en équivalence non modélisée** (`// APPROX`) : détention ≤ 50 % (seuil strict,
+  constante de design) → filiale exclue du périmètre et listée dans
+  `exclusionsMiseEnEquivalence` ; ses dividendes versés au groupe restent des produits (non
+  éliminés), sa quote-part de résultat n'apparaît nulle part.
+- **Intérêts minoritaires sur le seul résultat** : Σ résultat filiale × (1 − détention) ;
+  tréso et dette agrégées à 100 % sans partage des capitaux propres au bilan (pas de poste
+  « participations ne donnant pas le contrôle »). Un seul étage de détention (pas de
+  sous-filiales en cascade ni de pourcentages d'intérêt indirects).
+- **`ratioDetteNetteEbitda` — cas dégénérés de DESIGN** : dette nette ≤ 0 → 0 (covenant
+  trivialement respecté) ; EBITDA ≤ 0 avec dette → +Infinity (bris certain) — même convention
+  que `verifierCovenant` (lbo.ts). Valeur dérivée à consommer immédiatement, à ne PAS
+  persister (Infinity non sérialisable JSON) : le turnResolver stocke le booléen de covenant.
+- **Conciliation simplifiée** (`// APPROX`) : en droit, ouverte jusqu'à 45 jours de cessation
+  des paiements ; ici les procédures amiables (mandat ad hoc, conciliation) ne sont proposées
+  qu'AVANT la cessation — après, le jeu force RJ/LJ (dilemme voulu de l'acte IV).
+- **Sanction du dirigeant** : `sanctionDirigeantEncourue` est un simple flag (> 45 j légaux
+  sans déclaration) — comblement de passif, interdiction de gérer et faillite personnelle
+  sont à traduire par l'intégrateur/les événements.
+- **Résolution du redressement — DESIGN déterministe** : l'excédent d'observation désendette
+  avant jugement (dette − EBITDA mensuel × mois, `// APPROX`) ; EBITDA ≤ 0 → liquidation ;
+  ratio ≤ 10 ans → plan de continuation sans abandon de créances (⌈ratio⌉ années, min 1) ;
+  sinon cession avec abandon = fraction de dette insoutenable sur un plan à durée maximale.
+  Pas de comité de créanciers, de classes de parties affectées ni de vote.
+- **Reprise à la barre** : décote 30-60 % seedée (design), poussée au moins au milieu de
+  fourchette si l'EBITDA cible ≤ 0 ; `conditions` sont des libellés informatifs (le passif
+  social repris et le maintien de l'emploi sont câblés par l'intégrateur) ; la restriction à
+  l'acte IV+ (`LEGAL_FR_2026.procedures.repriseALaBarreActeMin`) est vérifiée par l'appelant.
+
+## Événements acte IV (P5 — engine/events/ + data/events.ts)
+
+- **Acte 4 dérivé de l'effectif** : ≥ 250 salariés → acte 4 en FALLBACK
+  (`TIRAGE_EVENEMENTS.seuilEffectifActe4`, design aligné sur le jalon ETI
+  `GROWTH_2026.seuils.s250`) — l'acte RÉEL (holding/première acquisition) vient de
+  `sim/acte.ts` et se passe via le paramètre `acte` du tirage, comme en P4.
+- **Tag `groupeRequis`** : filtré par le paramètre optionnel `groupe` du tirage ; à défaut,
+  dérivé de l'état (`filiales` non vide — vue structurelle minimale `{ id }`). L'intégrateur
+  P5 doit passer la valeur réelle (holding sans filiale, détention indirecte…).
+- **`CIBLE_MA_SURGIT` / `BRIS_COVENANT_TEST` — effets « signaux »** : ils posent des flags
+  optionnels (`cibleMASignalee`, `covenantTestForce`) consommés par l'intégrateur
+  (génération du dossier de cible, test de covenant forcé à la clôture) ET remontent une
+  alerte — sans intégrateur, seul le retour narratif est visible (aucun effet mécanique).
+- **`GAP_ACTIVEE`** : marque la DERNIÈRE entrée de `acquisitions` (`passifRevelePct` cumulé,
+  fraction du prix) ; l'indemnisation, la fenêtre `GROWTH_2026.ma.gapActivationFenetreMois`
+  et le plafond contractuel sont résolus par le module M&A. Sans acquisition au bilan :
+  no-op comptable + alerte (état P2-P4 valide).
+- **`GUERRE_DES_PRIX`** : multiplicateur sur les prix des CONCURRENTS, stocké dans
+  `guerreDesPrix` (un seul actif : la plus récente REMPLACE la précédente — design, pas de
+  cumul) ; lu par `facteurGuerreDesPrix`, purgé par `purgerEffetsExpires`. Le branchement
+  dans le modèle de marché (prix concurrents effectifs) relève de l'intégrateur P5.
+- **Montants d'effets acte IV** : design à l'échelle ETI (25 k€ à 500 k€) — notamment les
+  rectifications fiscales narratives (`management-fees-contestees`) qui NE passent PAS par la
+  mécanique `montantRedressement` (réservée aux irrégularités traçables du joueur).
+- **`integration-fiscale-option`** : l'économie d'IS du choix « opter » est un proxy de design
+  (`TRESO_DELTA_PCT_CA_ANNUEL` 0,4 % du CA) — le régime réel (QPFC 1 %, résultat d'ensemble)
+  est calculé par `engine/group` quand l'intégrateur branche l'option.
+
 ## Périmètre
 
 - Année légale figée : 2026 (pas d'évolution des barèmes en cours de partie, sauf trajectoires

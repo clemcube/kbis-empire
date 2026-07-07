@@ -7,6 +7,9 @@ import type { MicroCategorie, StatutJuridique, TauxTVA, MoisDeJeu } from '../typ
 import type { CapTable } from '../finance/equity'
 import type { Directeur, PosteDirecteur } from '../org/orgchart'
 import type { Politiques } from '../org/policies'
+import type { CibleMA } from '../group/manda'
+import type { ComptesConsolides } from '../finance/consolidation'
+import type { EtapeProcedure } from '../legal/collectiveProcedures'
 
 export type Difficulte = 'DECOUVERTE' | 'REALISTE' | 'CAUCHEMAR'
 export type ModeRun = 'SPRINT' | 'EMPIRE'
@@ -14,7 +17,13 @@ export type RegimeTVAEtat = 'FRANCHISE' | 'REEL_SIMPLIFIE' | 'REEL_NORMAL'
 export type RegimeImposition = 'IR_MICRO' | 'IR_REEL' | 'IS'
 export type TypeConcurrent = 'AGRESSIF_PRIX' | 'PREMIUM' | 'SUIVEUR' | 'PLATEFORME' | 'FONDS_PREDATEUR'
 export type TypeContrat = 'CDI' | 'CDD' | 'APPRENTI'
-export type CauseGameOver = 'LIQUIDATION_JUDICIAIRE' | 'RADIATION' | 'ABANDON'
+/** P5 — 'PERTE_CONTROLE_FONDS' : deuxième bris de covenant LBO consécutif sans waiver, le
+ * pool bancaire exerce ses sûretés et le fonds prend le contrôle (compat : valeur ajoutée). */
+export type CauseGameOver =
+  | 'LIQUIDATION_JUDICIAIRE'
+  | 'RADIATION'
+  | 'ABANDON'
+  | 'PERTE_CONTROLE_FONDS'
 export type EtapeRelance = 'AUCUNE' | 'RELANCE' | 'MISE_EN_DEMEURE' | 'INJONCTION'
 export type TypeEcheance =
   | 'LOYER'
@@ -107,6 +116,61 @@ export interface NaoEnCours {
   bornes: { augmentationMin: number; augmentationMax: number; primeMax: number }
   /** Mois de jeu d'ouverture : sans réponse du joueur pendant 3 mois, résolution forcée à la borne max. */
   moisOuverture: MoisDeJeu
+}
+
+// ————— Acte IV (P5) — groupe, M&A, LBO, procédures collectives —————
+
+/** Filiale du groupe (acte IV, R9) : agrégats mensuels simplifiés — on ne simule pas le
+ * marché d'une filiale, on suit ses flux (EBITDA seedé, fees, dividendes) et son bilan. */
+export interface FilialeEtat {
+  id: string
+  nom: string
+  archetypeId: string
+  /** Fraction de 1 détenue par le groupe (convention pct du projet, alignée equity.ts). */
+  detentionPct: number
+  ebitdaMensuelMoyen: number
+  /** CA MENSUEL de la filiale (agrégat de reporting/consolidation). */
+  ca: number
+  treso: number
+  detteFinanciere: number
+  managementFeesMensuels: number
+  acquiseAuMois: MoisDeJeu
+  /** Garantie d'actif-passif négociée au closing (fenêtre légale GROWTH_2026.ma). */
+  gap?: { plafondPctPrix: number; prixAcquisition: number; dureeMois: number }
+  /** Squelettes non révélés par la due diligence — chaque mois, une proba seedée les révèle. */
+  squelettesRestants?: { type: string; montant: number }[]
+  /** Complément de prix différé (earn-out) : mensualités restantes dues au cédant. */
+  earnOut?: { mensualite: number; moisRestants: number }
+}
+
+export interface GroupeEtat {
+  holdingCreee: boolean
+  /** Plus-value d'apport en report (art. 150-0 B ter — apport-cession à la holding). */
+  plusValueEnReport?: number
+  integrationFiscaleActive?: boolean
+  /** Année civile de l'option pour l'intégration fiscale (engagement de 5 exercices). */
+  anneeOptionIF?: number
+  filiales: FilialeEtat[]
+  /** Dernier risque de redressement des management fees évalué (managementFees, 0-1). */
+  risqueRedressementFees?: number
+}
+
+/** Dette senior LBO logée dans la holding de reprise (une seule opération à la fois). */
+export interface LboEnCours {
+  detteRestante: number
+  mensualite: number
+  tauxAnnuel: number
+  /** Seuil du covenant dette nette / EBITDA (copie de GROWTH_2026.lbo au montage). */
+  covenantSeuil: number
+  waiversUtilises: number
+  /** Clôtures consécutives en bris — au 2e sans waiver, le fonds prend le contrôle. */
+  brisConsecutifs?: number
+}
+
+/** Procédure collective en cours (période d'observation : dettes gelées). */
+export interface ProcedureCollectiveEtat {
+  etape: EtapeProcedure
+  moisRestants: number
 }
 
 export interface Irregularites {
@@ -213,6 +277,8 @@ export interface RapportMensuel {
   echeancesImpayees: string[]
   alertes: string[]
   leSaviezVous: string | null
+  /** P5 — comptes consolidés du mois (présent dès qu'un groupe est constitué). */
+  consolidation?: ComptesConsolides
 }
 
 export interface EtatPartie {
@@ -269,6 +335,15 @@ export interface EtatPartie {
   indexEgalite?: number
   /** Un délégué syndical est désigné (déclenche l'obligation annuelle de NAO dès 50). */
   delegueSyndical?: boolean
+  // ————— Acte IV (P5) — champs OPTIONNELS : les sauvegardes P2-P4 restent chargeables telles quelles —————
+  /** Groupe constitué (holding, filiales, régimes fiscaux de groupe). */
+  groupe?: GroupeEtat
+  /** Dette senior LBO en cours d'amortissement. */
+  lboEnCours?: LboEnCours
+  /** Pipeline de cibles M&A à l'étude (événement CIBLE_MA_SURGIT ou tirage mensuel seedé). */
+  ciblesMA?: CibleMA[]
+  /** Procédure collective en cours (RJ/sauvegarde : dettes gelées pendant l'observation). */
+  procedure?: ProcedureCollectiveEtat
 }
 
 export interface DecisionsMensuelles {
@@ -299,6 +374,25 @@ export interface DecisionsMensuelles {
   propositionNAO?: { augmentation: number; prime: number }
   /** Ajustement d'un pool d'ETP (acte III) : etp > 0 embauche, etp < 0 réduit le pool. */
   embauchesETP?: { service: ServicePool; etp: number }
+  // ————— Acte IV (P5) —————
+  /** Créer la holding (apport-cession 150-0 B ter) — fait entrer la partie en acte IV. */
+  creerHolding?: boolean
+  /** Opter pour l'intégration fiscale (engagement de 5 exercices, filiales ≥ 95 %). */
+  opterIntegrationFiscale?: boolean
+  /** Auditer une cible du pipeline : le budget module la fiabilité de révélation des squelettes. */
+  lancerDueDiligence?: { cibleId: string; budget: number }
+  /** Offre ferme sur une cible (earn-out optionnel : fraction du prix différée). */
+  faireOffre?: { cibleId: string; montant: number; earnOutPct?: number }
+  /** Financer l'offre du même tour par un LBO (levier clampé aux bornes GROWTH_2026.lbo). */
+  monterLBO?: { cibleId: string; levier: number }
+  /** Fixer les management fees MENSUELS facturés à une filiale. */
+  verserManagementFees?: { filialeId: string; montant: number }
+  /** Remonter un dividende d'une filiale (régime mère-fille ou intégration selon l'état). */
+  remonterDividende?: { filialeId: string; montant: number }
+  /** Déposer une offre de reprise à la barre (après l'événement d'acte IV dédié). */
+  reprendreALaBarre?: boolean
+  /** Négocier un waiver auprès du pool bancaire en cas de bris de covenant à la clôture. */
+  demanderWaiver?: boolean
 }
 
 export interface ResultatTour {

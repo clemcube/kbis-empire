@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { createRng } from '../../../src/engine/rng'
 import {
   appliquerEffets,
+  facteurGuerreDesPrix,
   multiplicateurActif,
   purgerEffetsExpires,
   tirerEvenements,
@@ -11,7 +12,7 @@ import {
   type EvenementDef,
 } from '../../../src/engine/events/eventEngine'
 import type { Directeur } from '../../../src/engine/org/orgchart'
-import { EVENTS_ACTES_1_2, EVENTS_ACTE_3 } from '../../../src/data/events'
+import { EVENTS_ACTES_1_2, EVENTS_ACTE_3, EVENTS_ACTE_4 } from '../../../src/data/events'
 import { LEGAL_FR_2026 } from '../../../src/data/legalFR2026'
 import type { EtatPartie, Facture, Salarie } from '../../../src/engine/sim/state'
 import { expectClose } from '../../helpers'
@@ -295,6 +296,59 @@ describe('tirerEvenements', () => {
     for (let seed = 1; seed <= 60; seed++) {
       expect(idsTires(etat, defs, seed, 30)).toEqual([])
       tirages += idsTires(etat, defs, seed, 60).length
+    }
+    expect(tirages).toBeGreaterThan(0)
+  })
+
+  it("acte 4 dérivé de l'effectif : un événement actes [4] sort à 300 salariés, jamais à 100", () => {
+    const defs = [defTest({ id: 'acte4-only', tags: { actes: [4] } })]
+    const etat = creerEtat()
+    let tirages = 0
+    for (let seed = 1; seed <= 40; seed++) {
+      expect(idsTires(etat, defs, seed, 100)).toEqual([])
+      tirages += idsTires(etat, defs, seed, 300).length
+    }
+    expect(tirages).toBeGreaterThan(0)
+  })
+
+  it('filtre par groupeRequis : exclu sans groupe, éligible quand le paramètre groupe est vrai', () => {
+    const defs = [defTest({ id: 'vie-de-groupe', tags: { actes: [4], groupeRequis: true } })]
+    const etat = creerEtat()
+    let tirages = 0
+    for (let seed = 1; seed <= 40; seed++) {
+      const sansGroupe = tirerEvenements({
+        etat, defs, rng: createRng(seed), multPoidsNegatifs: 1, effectif: 300, groupe: false,
+      })
+      expect(sansGroupe).toEqual([])
+      tirages += tirerEvenements({
+        etat, defs, rng: createRng(seed), multPoidsNegatifs: 1, effectif: 300, groupe: true,
+      }).length
+    }
+    expect(tirages).toBeGreaterThan(0)
+  })
+
+  it("dérive le groupe des filiales de l'état quand le paramètre groupe est omis (compat P5)", () => {
+    const defs = [defTest({ id: 'vie-de-groupe', tags: { actes: [4], groupeRequis: true } })]
+    const sansFiliale = creerEtat()
+    const avecFiliale: EtatEvenements = { ...creerEtat(), filiales: [{ id: 'fil-1' }] }
+    let tirages = 0
+    for (let seed = 1; seed <= 40; seed++) {
+      expect(idsTires(sansFiliale, defs, seed, 300)).toEqual([])
+      tirages += tirerEvenements({
+        etat: avecFiliale, defs, rng: createRng(seed), multPoidsNegatifs: 1, effectif: 300,
+      }).length
+    }
+    expect(tirages).toBeGreaterThan(0)
+  })
+
+  it("un événement sans groupeRequis reste tirable sans groupe (l'amorce du groupe doit exister)", () => {
+    const defs = EVENTS_ACTE_4.filter((d) => d.id === 'banquier-affaires-cible')
+    const etat = creerEtat()
+    let tirages = 0
+    for (let seed = 1; seed <= 60; seed++) {
+      tirages += tirerEvenements({
+        etat, defs, rng: createRng(seed), multPoidsNegatifs: 1, effectif: 300, groupe: false,
+      }).length
     }
     expect(tirages).toBeGreaterThan(0)
   })
@@ -637,5 +691,130 @@ describe('appliquerEffets — effets acte III', () => {
     expect(alertes).toHaveLength(1)
     // le CAC signale, il ne redresse pas : les compteurs d'irrégularités restent en l'état
     expect(etat.irregularites.caDissimule).toBe(2000)
+  })
+})
+
+// ————————————————————————————————— Effets acte IV (P5) —————————————————————————————————
+
+describe('appliquerEffets — effets acte IV', () => {
+  it("est pure sur les nouveaux effets : l'état d'entrée (acquisitions + filiales) n'est jamais muté", () => {
+    const etat: EtatEvenements = {
+      ...creerEtat(),
+      filiales: [{ id: 'fil-1' }],
+      acquisitions: [{ id: 'acq-1' }, { id: 'acq-2' }],
+    }
+    const instantane = JSON.stringify(etat)
+    appliquerEffets({
+      etat,
+      effets: [
+        { type: 'CIBLE_MA_SURGIT' },
+        { type: 'GAP_ACTIVEE', passifPct: 0.15 },
+        { type: 'BRIS_COVENANT_TEST' },
+        { type: 'GUERRE_DES_PRIX', facteurPrixConcurrents: 0.85, moisDuree: 6 },
+      ],
+      rng: createRng(1),
+    })
+    expect(JSON.stringify(etat)).toBe(instantane)
+  })
+
+  it('CIBLE_MA_SURGIT pose le flag cibleMASignalee et remonte une alerte, sans mouvement de trésorerie', () => {
+    const { etat, lignes, alertes } = appliquerEffets({
+      etat: creerEtat(),
+      effets: [{ type: 'CIBLE_MA_SURGIT' }],
+      rng: createRng(1),
+    })
+    expect(etat.cibleMASignalee).toBe(true)
+    expect(alertes).toHaveLength(1)
+    expect(alertes[0]).toContain('cible')
+    expect(lignes).toEqual([])
+    expect(etat.treso).toBe(10_000)
+  })
+
+  it('GAP_ACTIVEE marque la DERNIÈRE acquisition (passifRevelePct cumulé) et remonte une alerte', () => {
+    const base: EtatEvenements = {
+      ...creerEtat(),
+      acquisitions: [{ id: 'acq-1' }, { id: 'acq-2', passifRevelePct: 0.05 }],
+    }
+    const { etat, alertes } = appliquerEffets({
+      etat: base,
+      effets: [{ type: 'GAP_ACTIVEE', passifPct: 0.15 }],
+      rng: createRng(1),
+    })
+    expect(etat.acquisitions?.[0]?.passifRevelePct).toBeUndefined()
+    expect(etat.acquisitions?.[1]?.passifRevelePct).toBeCloseTo(0.20)
+    expect(alertes).toHaveLength(1)
+    expect(alertes[0]).toContain('actif-passif')
+  })
+
+  it("GAP_ACTIVEE sans acquisition : aucun crash, aucune écriture, une alerte de classement sans suite", () => {
+    const { etat, lignes, alertes } = appliquerEffets({
+      etat: creerEtat(),
+      effets: [{ type: 'GAP_ACTIVEE', passifPct: 0.15 }],
+      rng: createRng(1),
+    })
+    expect(etat.acquisitions).toBeUndefined()
+    expect(lignes).toEqual([])
+    expect(alertes).toHaveLength(1)
+    expect(alertes[0]).toContain('sans acquisition')
+  })
+
+  it('BRIS_COVENANT_TEST force la vérification du tour via covenantTestForce', () => {
+    const { etat, alertes } = appliquerEffets({
+      etat: creerEtat(),
+      effets: [{ type: 'BRIS_COVENANT_TEST' }],
+      rng: createRng(1),
+    })
+    expect(etat.covenantTestForce).toBe(true)
+    expect(alertes.some((a) => a.includes('covenant'))).toBe(true)
+  })
+
+  it('GUERRE_DES_PRIX pose un effet actif borné dans le temps, lu par facteurGuerreDesPrix', () => {
+    const { etat } = appliquerEffets({
+      etat: creerEtat(), // mois 3
+      effets: [{ type: 'GUERRE_DES_PRIX', facteurPrixConcurrents: 0.85, moisDuree: 6 }],
+      rng: createRng(1),
+    })
+    expect(etat.guerreDesPrix).toEqual({ facteurPrixConcurrents: 0.85, moisFin: 9 })
+    expect(facteurGuerreDesPrix(etat)).toBeCloseTo(0.85)
+
+    const pendant = { ...etat, meta: { ...etat.meta, mois: 8 } }
+    expect(facteurGuerreDesPrix(pendant)).toBeCloseTo(0.85)
+
+    const apres = { ...etat, meta: { ...etat.meta, mois: 9 } }
+    expect(facteurGuerreDesPrix(apres)).toBe(1)
+  })
+
+  it('purgerEffetsExpires retire la guerre des prix expirée et conserve celle en cours (pur)', () => {
+    const { etat } = appliquerEffets({
+      etat: creerEtat(), // mois 3
+      effets: [{ type: 'GUERRE_DES_PRIX', facteurPrixConcurrents: 0.9, moisDuree: 2 }],
+      rng: createRng(1),
+    })
+    const enCours = purgerEffetsExpires(etat)
+    expect(enCours.guerreDesPrix).toBeDefined()
+
+    const expire: EtatEvenements = { ...etat, meta: { ...etat.meta, mois: 5 } }
+    const purge = purgerEffetsExpires(expire)
+    expect(purge.guerreDesPrix).toBeUndefined()
+    expect(expire.guerreDesPrix).toBeDefined() // purge pure : l'entrée est intacte
+  })
+
+  it('une nouvelle GUERRE_DES_PRIX remplace la précédente (pas de cumul multiplicatif)', () => {
+    const premiere = appliquerEffets({
+      etat: creerEtat(),
+      effets: [{ type: 'GUERRE_DES_PRIX', facteurPrixConcurrents: 0.9, moisDuree: 2 }],
+      rng: createRng(1),
+    }).etat
+    const seconde = appliquerEffets({
+      etat: premiere,
+      effets: [{ type: 'GUERRE_DES_PRIX', facteurPrixConcurrents: 0.8, moisDuree: 6 }],
+      rng: createRng(1),
+    }).etat
+    expect(seconde.guerreDesPrix).toEqual({ facteurPrixConcurrents: 0.8, moisFin: 9 })
+    expect(facteurGuerreDesPrix(seconde)).toBeCloseTo(0.8)
+  })
+
+  it("facteurGuerreDesPrix vaut 1 sur un état P2/P3 qui n'a jamais connu de guerre des prix", () => {
+    expect(facteurGuerreDesPrix(creerEtat())).toBe(1)
   })
 })

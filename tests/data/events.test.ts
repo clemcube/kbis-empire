@@ -1,9 +1,10 @@
-// Tests de complétude du pool d'événements actes I-III (comptage, tags, unicité, imposés).
+// Tests de complétude du pool d'événements actes I-IV (comptage, tags, unicité, imposés).
 
 import { describe, expect, it } from 'vitest'
-import { EVENTS_ACTES_1_2, EVENTS_ACTE_3, EVENTS_TOUS, TIRAGE_EVENEMENTS } from '../../src/data/events'
+import { EVENTS_ACTES_1_2, EVENTS_ACTE_3, EVENTS_ACTE_4, EVENTS_TOUS, TIRAGE_EVENEMENTS } from '../../src/data/events'
 import { ARCHETYPES } from '../../src/data/archetypes'
 import { LEGAL_FR_2026 } from '../../src/data/legalFR2026'
+import { GROWTH_2026 } from '../../src/data/growth2026'
 
 const EVENEMENTS_IMPOSES = [
   'ctrl-urssaf',
@@ -210,7 +211,7 @@ describe('EVENTS_ACTE_3 — complétude du pool acte III', () => {
   it('contient au moins 30 événements, et le pool complet en compte au moins 100', () => {
     expect(EVENTS_ACTE_3.length).toBeGreaterThanOrEqual(30)
     expect(EVENTS_TOUS.length).toBeGreaterThanOrEqual(100)
-    expect(EVENTS_TOUS.length).toBe(EVENTS_ACTES_1_2.length + EVENTS_ACTE_3.length)
+    expect(EVENTS_TOUS.length).toBe(EVENTS_ACTES_1_2.length + EVENTS_ACTE_3.length + EVENTS_ACTE_4.length)
   })
 
   it('a des ids uniques sur le POOL COMPLET (aucune collision actes I-II ↔ acte III)', () => {
@@ -363,5 +364,263 @@ describe('EVENTS_ACTE_3 — complétude du pool acte III', () => {
     for (const attendu of ['CLIMAT_SOCIAL_DELTA', 'GREVE', 'DEPART_DIRECTEUR', 'SUBVENTION', 'AUDIT_CAC'] as const) {
       expect(types.has(attendu), `aucun événement n'utilise ${attendu}`).toBe(true)
     }
+  })
+})
+
+// ————————————————————————————————— Acte IV (P5) —————————————————————————————————
+
+const EVENEMENTS_IMPOSES_ACTE_4 = [
+  'banquier-affaires-cible',
+  'gap-passif-revele',
+  'bris-covenant-pool',
+  'controle-concentrations',
+  'guerre-prix-fonds-predateur',
+  'incendie-usine',
+  'demarchage-fonds-lbo',
+  'depart-groupe-concurrent',
+  'fraude-dirigeant-filiale',
+  'fusion-si-derape',
+  'audit-fiscal-groupe',
+  'management-fees-contestees',
+  'reprise-a-la-barre',
+  'comite-groupe-comptes',
+  'refinancement-opportun',
+] as const
+
+function parIdActe4(id: string) {
+  const def = EVENTS_ACTE_4.find((e) => e.id === id)
+  expect(def, `événement « ${id} » absent du pool acte IV`).toBeDefined()
+  return def!
+}
+
+describe('EVENTS_ACTE_4 — complétude du pool acte IV', () => {
+  it('contient au moins 25 événements, et le pool complet en compte au moins 128', () => {
+    expect(EVENTS_ACTE_4.length).toBeGreaterThanOrEqual(25)
+    expect(EVENTS_TOUS.length).toBeGreaterThanOrEqual(128)
+  })
+
+  it('a des ids uniques sur le POOL COMPLET (aucune collision entre les trois pools)', () => {
+    const ids = EVENTS_TOUS.map((e) => e.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('contient tous les événements imposés par la spec acte IV, par id', () => {
+    for (const id of EVENEMENTS_IMPOSES_ACTE_4) {
+      expect(
+        EVENTS_ACTE_4.some((e) => e.id === id),
+        `événement imposé « ${id} » manquant`,
+      ).toBe(true)
+    }
+  })
+
+  it("cible l'acte 4 (chaque événement l'inclut, aucun ne descend sous l'acte 3)", () => {
+    for (const def of EVENTS_ACTE_4) {
+      expect(def.tags.actes, def.id).toContain(4)
+      for (const acte of def.tags.actes) {
+        expect([3, 4], def.id).toContain(acte)
+      }
+    }
+  })
+
+  it('a un corps réel (≥ 40 caractères), un titre, un expéditeur et un poids > 0 — zéro placeholder', () => {
+    for (const def of EVENTS_ACTE_4) {
+      expect(def.corps.trim().length, def.id).toBeGreaterThanOrEqual(40)
+      expect(def.titre.trim().length, def.id).toBeGreaterThan(0)
+      expect(def.expediteur.trim().length, def.id).toBeGreaterThan(0)
+      expect(def.corps.toLowerCase(), def.id).not.toContain('lorem')
+      expect(def.corps, def.id).not.toContain('TODO')
+      expect(def.poids, def.id).toBeGreaterThan(0)
+    }
+  })
+
+  it('offre 2 à 3 choix réels par événement, chacun avec un libellé et au moins un effet', () => {
+    for (const def of EVENTS_ACTE_4) {
+      expect(def.choix.length, def.id).toBeGreaterThanOrEqual(2)
+      expect(def.choix.length, def.id).toBeLessThanOrEqual(3)
+      for (const choix of def.choix) {
+        expect(choix.libelle.trim().length, def.id).toBeGreaterThan(0)
+        expect(choix.effets.length, `${def.id} : choix « ${choix.libelle} » sans effet`).toBeGreaterThanOrEqual(1)
+      }
+    }
+  })
+
+  it("n'utilise aucune dateExacte (le seul rendez-vous daté du pool complet reste 2026-09)", () => {
+    for (const def of EVENTS_ACTE_4) {
+      expect(def.tags.dateExacte, def.id).toBeUndefined()
+    }
+    const septembre = EVENTS_TOUS.filter((e) => e.tags.dateExacte === '2026-09')
+    expect(septembre.map((e) => e.id)).toEqual(['facturation-electronique'])
+  })
+
+  it('les événements de vie de GROUPE portent le tag groupeRequis (GAP, covenant, fisc de groupe…)', () => {
+    for (const id of [
+      'gap-passif-revele',
+      'bris-covenant-pool',
+      'controle-concentrations',
+      'fraude-dirigeant-filiale',
+      'fusion-si-derape',
+      'audit-fiscal-groupe',
+      'management-fees-contestees',
+      'comite-groupe-comptes',
+      'refinancement-opportun',
+      'earn-out-conteste',
+      'harmonisation-statuts-filiale',
+      'consolidation-retraitements',
+      'integration-fiscale-option',
+      'agence-notation-perspective',
+    ]) {
+      expect(parIdActe4(id).tags.groupeRequis, id).toBe(true)
+    }
+  })
+
+  it("laisse SANS groupeRequis les événements qui amorcent le groupe (cible M&A, LBO, reprise à la barre…)", () => {
+    for (const id of ['banquier-affaires-cible', 'demarchage-fonds-lbo', 'reprise-a-la-barre', 'guerre-prix-fonds-predateur', 'incendie-usine']) {
+      expect(parIdActe4(id).tags.groupeRequis, id).toBeUndefined()
+    }
+  })
+
+  it('banquier-affaires-cible : au moins un choix déclenche CIBLE_MA_SURGIT, et un refus ne le fait pas', () => {
+    const def = parIdActe4('banquier-affaires-cible')
+    expect(def.choix.some((c) => c.effets.some((e) => e.type === 'CIBLE_MA_SURGIT'))).toBe(true)
+    expect(def.choix.some((c) => c.effets.every((e) => e.type !== 'CIBLE_MA_SURGIT'))).toBe(true)
+  })
+
+  it('gap-passif-revele : chaque choix active la garantie, passifPct dans ]0 ; 1]', () => {
+    const def = parIdActe4('gap-passif-revele')
+    for (const choix of def.choix) {
+      const gap = choix.effets.find((e) => e.type === 'GAP_ACTIVEE')
+      expect(gap, `choix « ${choix.libelle} » sans GAP_ACTIVEE`).toBeDefined()
+      if (gap?.type === 'GAP_ACTIVEE') {
+        expect(gap.passifPct).toBeGreaterThan(0)
+        expect(gap.passifPct).toBeLessThanOrEqual(1)
+      }
+    }
+  })
+
+  it('bris-covenant-pool : chaque choix force le test de covenant (le pool ne lâche rien)', () => {
+    for (const choix of parIdActe4('bris-covenant-pool').choix) {
+      expect(
+        choix.effets.some((e) => e.type === 'BRIS_COVENANT_TEST'),
+        `choix « ${choix.libelle} » sans BRIS_COVENANT_TEST`,
+      ).toBe(true)
+    }
+  })
+
+  it('guerre-prix-fonds-predateur : chaque choix subit la guerre des prix (facteur < 1, durée ≥ 1)', () => {
+    for (const choix of parIdActe4('guerre-prix-fonds-predateur').choix) {
+      const guerre = choix.effets.find((e) => e.type === 'GUERRE_DES_PRIX')
+      expect(guerre, `choix « ${choix.libelle} » sans GUERRE_DES_PRIX`).toBeDefined()
+      if (guerre?.type === 'GUERRE_DES_PRIX') {
+        expect(guerre.facteurPrixConcurrents).toBeGreaterThan(0)
+        expect(guerre.facteurPrixConcurrents).toBeLessThan(1)
+        expect(guerre.moisDuree).toBeGreaterThanOrEqual(1)
+      }
+    }
+  })
+
+  it('incendie-usine : chaque choix coûte cher (DEPENSE) et ampute la capacité (CAPACITE_MULT < 1)', () => {
+    for (const choix of parIdActe4('incendie-usine').choix) {
+      const depense = choix.effets.find((e) => e.type === 'DEPENSE')
+      const capacite = choix.effets.find((e) => e.type === 'CAPACITE_MULT')
+      expect(depense, `choix « ${choix.libelle} » sans DEPENSE`).toBeDefined()
+      expect(capacite, `choix « ${choix.libelle} » sans CAPACITE_MULT`).toBeDefined()
+      if (depense?.type === 'DEPENSE') expect(depense.montant).toBeGreaterThanOrEqual(100_000)
+      if (capacite?.type === 'CAPACITE_MULT') expect(capacite.facteur).toBeLessThan(1)
+    }
+  })
+
+  it('audit-fiscal-groupe : chaque choix déclenche CONTROLE_FISCAL', () => {
+    for (const choix of parIdActe4('audit-fiscal-groupe').choix) {
+      expect(
+        choix.effets.some((e) => e.type === 'CONTROLE_FISCAL'),
+        `choix « ${choix.libelle} » sans CONTROLE_FISCAL`,
+      ).toBe(true)
+    }
+  })
+
+  it('management-fees-contestees : mobilise SCORE_LEGALITE_DELTA et DEPENSE, comme imposé', () => {
+    const def = parIdActe4('management-fees-contestees')
+    const types = new Set(def.choix.flatMap((c) => c.effets.map((e) => e.type)))
+    expect(types.has('SCORE_LEGALITE_DELTA')).toBe(true)
+    expect(types.has('DEPENSE')).toBe(true)
+  })
+
+  it('depart-groupe-concurrent et debauchage-daf : au moins un choix vide le poste de direction', () => {
+    expect(
+      parIdActe4('depart-groupe-concurrent').choix.some((c) =>
+        c.effets.some((e) => e.type === 'DEPART_DIRECTEUR' && e.poste === 'COMMERCIAL'),
+      ),
+    ).toBe(true)
+    expect(
+      parIdActe4('debauchage-daf').choix.some((c) =>
+        c.effets.some((e) => e.type === 'DEPART_DIRECTEUR' && e.poste === 'FINANCE'),
+      ),
+    ).toBe(true)
+  })
+
+  it('a des effets bien formés, nouveaux types compris (GAP borné, guerre des prix bornée)', () => {
+    for (const def of EVENTS_ACTE_4) {
+      for (const choix of def.choix) {
+        for (const effet of choix.effets) {
+          switch (effet.type) {
+            case 'DEMANDE_MULT':
+            case 'COUT_MULT':
+            case 'CAPACITE_MULT':
+              expect(effet.facteur, def.id).toBeGreaterThan(0)
+              expect(effet.moisDuree, def.id).toBeGreaterThanOrEqual(1)
+              break
+            case 'CLIENT_RETARD':
+              expect(effet.ratioFactures, def.id).toBeGreaterThan(0)
+              expect(effet.ratioFactures, def.id).toBeLessThanOrEqual(1)
+              expect(effet.joursRetard, def.id).toBeGreaterThan(0)
+              break
+            case 'DEPENSE':
+            case 'SUBVENTION':
+              expect(effet.montant, def.id).toBeGreaterThan(0)
+              expect(effet.libelle.trim().length, def.id).toBeGreaterThan(0)
+              break
+            case 'CLIMAT_SOCIAL_DELTA':
+              expect(effet.delta, def.id).not.toBe(0)
+              expect(Math.abs(effet.delta), def.id).toBeLessThanOrEqual(30)
+              break
+            case 'GREVE':
+              expect(effet.joursParMois, def.id).toBeGreaterThanOrEqual(1)
+              expect(effet.joursParMois, def.id).toBeLessThanOrEqual(30)
+              expect(effet.moisDuree, def.id).toBeGreaterThanOrEqual(1)
+              break
+            case 'GAP_ACTIVEE':
+              expect(effet.passifPct, def.id).toBeGreaterThan(0)
+              expect(effet.passifPct, def.id).toBeLessThanOrEqual(1)
+              break
+            case 'GUERRE_DES_PRIX':
+              expect(effet.facteurPrixConcurrents, def.id).toBeGreaterThan(0)
+              expect(effet.facteurPrixConcurrents, def.id).toBeLessThan(1)
+              expect(effet.moisDuree, def.id).toBeGreaterThanOrEqual(1)
+              break
+            case 'CA_DISSIMULE':
+            case 'COTISATIONS_ELUDEES':
+            case 'TVA_ELUDEE':
+              expect(effet.montant, def.id).toBeGreaterThan(0)
+              break
+            default:
+              break
+          }
+        }
+      }
+    }
+  })
+
+  it('mobilise les quatre nouveaux effets acte IV : cible M&A, GAP, bris de covenant, guerre des prix', () => {
+    const types = new Set(
+      EVENTS_ACTE_4.flatMap((def) => def.choix.flatMap((c) => c.effets.map((e) => e.type))),
+    )
+    for (const attendu of ['CIBLE_MA_SURGIT', 'GAP_ACTIVEE', 'BRIS_COVENANT_TEST', 'GUERRE_DES_PRIX'] as const) {
+      expect(types.has(attendu), `aucun événement n'utilise ${attendu}`).toBe(true)
+    }
+  })
+
+  it("le seuil d'acte 4 du tirage est aligné sur le jalon ETI (250) et exporté", () => {
+    expect(TIRAGE_EVENEMENTS.seuilEffectifActe4).toBe(250)
+    expect(GROWTH_2026.seuils.s250.eti).toBe(true)
   })
 })

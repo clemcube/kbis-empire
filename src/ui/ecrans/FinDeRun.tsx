@@ -34,6 +34,13 @@ const CAUSES_DETAILLEES: Record<CauseGameOver, { motif: string; detail: string }
       "Vous avez remis les clés au greffe de votre plein gré. L'administration prend acte, " +
       'classe le dossier et vous souhaite bonne continuation, formule consacrée.',
   },
+  PERTE_CONTROLE_FONDS: {
+    motif: 'Perte de contrôle au profit du fonds',
+    detail:
+      "Deux bris de covenant consécutifs, aucun waiver négocié : le pool de créanciers a " +
+      'converti sa dette et pris la majorité du capital. Vous conservez un siège au conseil et ' +
+      'le souvenir d’avoir été le fondateur. Le fonds vous remercie de votre coopération.',
+  },
 }
 
 function caFactureCumule(etat: EtatPartie): number {
