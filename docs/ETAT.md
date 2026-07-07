@@ -131,6 +131,38 @@ Dernière mise à jour : 2026-07-07 — P0 à P3 terminés, portes vertes (QA fi
   conversion ARE→ARCE d'affichage, bornes de curseurs DESIGN, tampon REDRESSÉ heuristique,
   autosave non bloquante, défauts de formulaire, dateExport côté UI).
 
+### P4 — TVA intracommunautaire & OSS (fiscal-groupe) — 2026-07-07
+
+- **Moteur** : `src/engine/intl/vatIntracom.ts` (fonctions pures, zéro littéral légal —
+  tout vient de `COUNTRIES_2026`/`INTL_2026`/paramètres d'appel) : `autoliquidationAcquisition`
+  (acquisition intracom neutre à plein droit à déduction), `ossTVADue` (seuil OSS strict >,
+  TVA du pays de destination au taux standard, FR et hors-UE hors champ),
+  `etatRecapitulatif` (EMEBI dès le 1er euro B2B intracom), `numeroTVAIntracomRequis`.
+- **Tests : +12 verts** (`tests/engine/intl/vatIntracom.test.ts`) + **golden T13 vert TEL QUEL** —
+  autoliquidation plein droit/partiel, seuil OSS exactement au seuil et seuil+1, ventilation
+  multi-pays ES/DE/PL, exclusion FR et hors-UE (US/CN/MA/UK), état récapitulatif, seuil
+  numéro TVA, pureté (entrées gelées).
+- **LIMITES.md** : section « TVA intracommunautaire & OSS (P4) » — droit à déduction binaire,
+  taux standard uniquement, seuil acquisitions mutualisé avec le seuil OSS, flux annuels.
+- Note chantiers parallèles : `tests/golden/T11-T12.participation.test.ts` échoue encore
+  (module `engine/social/participation` non livré) et `engine/finance/equity.ts` a une erreur
+  typecheck — hors périmètre de ce lot.
+
+### P4 — equity & levées de fonds (lead-dev) — 2026-07-07
+
+- **Moteur** : `src/engine/finance/equity.ts` (pur, R5/R6, pct en fraction de 1 aligné golden
+  T16) — `capTableInitiale`, `leveeDeFonds` (dilution proportionnelle, Σ = 1 ± 1e-9),
+  `stadePourMontant` (tickets GROWTH_2026, chevauchement SERIE_BC/IPO résolu par ordre
+  chronologique), `bornesTermSheet` (fourchettes marché GROWTH_2026 ; DESIGN : board seat dès
+  SERIE_A, fallback valo 1-3× CA quand le marché n'en donne pas, dilution IPO
+  [flottant Euronext légal, 0,49]), `valorisationSimple` (plancher 0), `partFondateur`.
+- **Tests : +16 verts** — golden T16 tel quel, 15 unitaires dont 1 propriété fast-check
+  (3 levées aléatoires bornées → Σ = 1, fondateur = Π(1−dᵢ)) et non-mutation (entrée gelée).
+  L'erreur typecheck signalée par le lot OSS est corrigée — typecheck vert hors T11-T12.
+- Note transverse : `satisfies` sous le `as const` de `growth2026.ts` élargit les tuples
+  `ticket`/`valoPreMoney`/`dilution` en `number[]` — absorbé côté consommateur par
+  destructuration à défauts (le fichier data est hors périmètre d'écriture).
+
 ## Prochaine étape : P4
 
 Acte III : seuils sociaux, participation, NAO, délégation, CAC, export UE. Rappels notés :

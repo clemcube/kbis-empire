@@ -238,6 +238,27 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
 - **dateExport** : stampée par l'UI au moment de l'export JSON — jamais par le moteur ni par
   `saves.ts` (R5/R6).
 
+## TVA intracommunautaire & OSS (P4 — engine/intl/vatIntracom.ts)
+
+- **Droit à déduction binaire** : `autoliquidationAcquisition` modélise le droit à déduction
+  en tout-ou-rien (plein droit → déductible = collectée, sinon 0) — le coefficient de
+  déduction des assujettis mixtes (art. 271 CGI) n'est pas modélisé (`// APPROX`).
+- **OSS au taux standard uniquement** : la TVA du pays de destination est calculée au
+  `tvaStandard` de `COUNTRIES_2026` — les taux réduits locaux (livres, alimentaire…) ne sont
+  pas modélisés, faute de grille par pays dans les données (`// APPROX`).
+- **Seuil acquisitions intracom mutualisé** : `numeroTVAIntracomRequis` réutilise
+  `INTL_2026.tvaIntracom.oss.seuilVentesB2CUE` comme seuil d'acquisitions (art. 256 bis CGI,
+  même montant en 2026) — `countries2026.ts` est en lecture seule pour ce chantier et ne
+  porte pas de paramètre dédié (`// APPROX`). À scinder si le paramètre est ajouté aux data.
+- **OSS annuel, pas trimestriel** : le module raisonne en flux annuels agrégés — pas de
+  modélisation des déclarations OSS trimestrielles ni du basculement en cours d'année (le
+  seuil réel s'apprécie sur N et N−1).
+- **État récapitulatif simplifié** : `etatRecapitulatif` ne distingue pas le volet fiscal
+  (état récapitulatif TVA, dès le 1er euro — modélisé) du volet statistique EMEBI sur
+  enquête ; pas de codes régime/nature de flux.
+- **Champ géographique** : seuls les 9 pays de `COUNTRIES_2026` existent ; les ventes B2C
+  vers FR (domestiques) et hors UE (exports) sont hors champ OSS par construction.
+
 ## Périmètre
 
 - Année légale figée : 2026 (pas d'évolution des barèmes en cours de partie, sauf trajectoires
