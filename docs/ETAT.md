@@ -1,13 +1,13 @@
 # ÉTAT DU PROJET — KBIS : EMPIRE
 
-Dernière mise à jour : 2026-07-07 — P0, P1 et P2 terminés, portes vertes (QA finale P2).
+Dernière mise à jour : 2026-07-07 — P0 à P3 terminés, portes vertes (QA finale P3, sprint finissable vérifié).
 
 ## Phases
 
 - [x] **P0** Scaffold (Vite/TS strict/Vitest/Tailwind, CI Pages, agents, /audit-legal)
 - [x] **P1** Moteur fiscal/social FR : legalFR2026.ts + engine/fiscal|social + golden T1-T10 verts
 - [x] **P2** Simulation actes I-II (marché, concurrents heuristiques, tréso/BFR, saves IndexedDB)
-- [ ] P3 Phase 0 + simulateur de statut + cockpit jouable (mode Sprint finissable)
+- [x] **P3** Phase 0 + simulateur de statut + cockpit jouable (mode Sprint finissable)
 - [ ] P4 Acte III (seuils sociaux, participation, NAO, délégation, CAC, export UE)
 - [ ] P5 Acte IV (holding, intégration fiscale, M&A, LBO, consolidation)
 - [ ] P6 Acte V (9 pays, prix de transfert, change, Pilier 2, CBAM, IPO, worker)
@@ -105,7 +105,33 @@ Dernière mise à jour : 2026-07-07 — P0, P1 et P2 terminés, portes vertes (Q
   LIMITES.md pour P9 : `marketplace-services` meurt plus en DECOUVERTE (33 %) qu'en CAUCHEMAR
   (politique d'embauche du bot déficitaire quand la demande est dopée).
 
-## Prochaine étape : P3
+### P3 — QA finale — 2026-07-07
 
-Phase 0 + simulateur de statut + cockpit jouable (mode Sprint finissable). Rappel noté en P1 :
-bump recharts v2 → v3 avant la première UI de graphiques.
+- **Suite complète : 528 verts / 0 rouge** (44 fichiers) ; typecheck, audit-legal et build
+  verts. Aucun bug d'intégration UI↔store↔moteur détecté (imports, props et types alignés
+  entre les livraisons parallèles) — zéro correctif nécessaire.
+- **Critère de sortie « SPRINT FINISSABLE » vérifié** : nouveau
+  `tests/integration/sprint.test.ts` (+3 tests), piloté UNIQUEMENT via
+  `useGameStore.getState()` — (1) nouvellePartie (SPRINT, REALISTE, conseil-b2b, seed 4242)
+  puis 60 × finDuMois (relances, prix constant) finit sur l'écran FIN sans exception,
+  gameOver null, 60 rapports, score calculable (`calculerScoreV1` : ≈ 112 k€, titre
+  « Patron ») ; (2) même seed ⇒ même fin de run (R6 à travers le store) ; (3) game over forcé
+  (tréso −1 M€ + impayés fiscaux au seuil d'assignation) → LIQUIDATION_JUDICIAIRE et
+  routage FIN, score plancher 0 titré « Radié ».
+- **Cohérence UI (R1/R2)** : audit-legal vert ; revue des arithmétiques de `src/ui` —
+  uniquement des Σ de présentation de flux moteur (CA cumulé de FinDeRun, tailles de
+  segments, trésorerie de départ du volet 7) et des bornes de curseurs de DESIGN commentées ;
+  zéro calcul fiscal côté UI. Zéro TODO/lorem/texte anglais visible.
+- **Accessibilité (AA)** : chaque bouton porte un libellé visible ou un `aria-label`
+  (± prix, fermeture du registre), icônes décoratives `aria-hidden`, modale des sauvegardes
+  `role="dialog"` + `aria-modal` (testée dans `tests/ui/`), `prefers-reduced-motion` respecté.
+- **Couverture moteur** : `src/engine/` inchangé en P3 (R5) — la mesure P2 (99,26 %) reste
+  valable, seuil ≥ 90 % tenu.
+- **LIMITES.md** : section « Phase 0, cockpit et store (P3) » ajoutée (durée Sprint 60 mois,
+  conversion ARE→ARCE d'affichage, bornes de curseurs DESIGN, tampon REDRESSÉ heuristique,
+  autosave non bloquante, défauts de formulaire, dateExport côté UI).
+
+## Prochaine étape : P4
+
+Acte III : seuils sociaux, participation, NAO, délégation, CAC, export UE. Rappels notés :
+anomalie d'équilibrage `marketplace-services` (P9), politique d'embauche du bot headless.

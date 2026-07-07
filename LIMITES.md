@@ -174,6 +174,70 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
   à 5,5 % (snacking à 10 % non ventilé), rénovation énergétique à 20 % (taux réduit particuliers
   non ventilé) ; le micro-BA agricole est modélisé comme micro-BIC ventes.
 
+## Simulateur de statut & immatriculation (P3 — engine/legal/)
+
+- **Comparatif annuel « année 1 »** : les six lignes simulent le premier exercice complet ;
+  l'ACRE couvre donc toute la période simulée (12 mois légaux en société/EI, 4 trimestres en
+  micro) — pas de prorata infra-annuel.
+- **Versement libératoire** : le RFR N-2 est approximé par le revenu imposable micro du
+  scénario ÷ parts (signalé dans les alertes de la ligne MICRO_VL).
+- **EI réel / EURL-IR** : point fixe amorti `revenu = bénéfice − cotisationsTNS(revenu)`
+  (convergence < 1 €, 60 itérations max — l'amortissement couvre la zone de dégressivité ACRE
+  0,75 → 1 PASS où la pente dépasse 1). IR assis sur le bénéfice net de la TOTALITÉ des
+  cotisations : la part de CSG non déductible n'est pas réintégrée.
+- **EURL-IS** : rémunération nette du gérant par défaut = 50 % du bénéfice (paramètre de
+  simulation `// APPROX`, pas une règle légale) ; capital social par défaut 1 000 € ;
+  cotisations TNS additionnelles sur la fraction de dividendes > 10 % calculées AU MARGINAL
+  (cotis(rému + fraction) − cotis(rému)) et supportées par l'associé (non déduites du résultat
+  IS — la boucle circulaire cotisations déductibles ↔ résultat n'est pas modélisée) ; IR au
+  barème marginal sur cette fraction, sans abattement de 40 % ni option PFU sur la part IR.
+- **SASU** : cotisations = rémunération nette × `chargesSurNetDefaut` (paramètre APPROX A5,
+  pas de fiche de paie détaillée) ; IR sur la rémunération nette sans l'abattement forfaitaire
+  pour frais professionnels des salariés ; exonération ACRE de l'assimilé salarié non
+  modélisée ; dividendes 100 % PFU.
+- **Taux réduit d'IS** : supposé acquis pour EURL-IS et SASU (capital entièrement libéré,
+  détention personnes physiques) — signalé dans les alertes.
+- **tauxPrelevementGlobal** = 1 − net en poche / max(CA − charges, 1) ; les lignes inéligibles
+  restent chiffrées à titre informatif (drapeau `eligible` + motif).
+- **Seuil d'alerte « plafond micro approché »** : 90 % du plafond (`// APPROX` design).
+- **Immatriculation** : fourchettes légales (annonce légale, greffe, honoraires de statuts)
+  restituées par leur MILIEU, ligne par ligne ; l'EI au réel est alignée sur la gratuité micro
+  du guichet unique.
+- **formalites()** : checklist qualitative sans échéancier ; la garantie décennale est
+  mentionnée conditionnellement (« pour les activités du bâtiment ») car la fonction ne reçoit
+  que le statut, pas l'activité.
+
+## Phase 0, cockpit et store (P3 — src/ui/, src/store/, src/App.tsx)
+
+- **Durée du Sprint** : 60 mois — constante de DESIGN du store (`DUREE_SPRINT_MOIS`,
+  `src/store/gameStore.ts`) ; la partie bascule sur l'écran FIN une fois le 60e mois résolu.
+  Critère « sprint finissable » vérifié de bout en bout (store uniquement) par
+  `tests/integration/sprint.test.ts` (run 60 mois seed 4242 + game over forcé).
+- **Reliquat ARE → capital ARCE (volet 6)** : conversion d'AFFICHAGE 30 jours indemnisables
+  par mois de droits (`APPROX DESIGN`, `src/ui/creation/brouillon.ts`) — le moteur, lui,
+  indemnise mois par mois via `areMaintien`.
+- **Curseurs de création (volets 1-6)** : toutes les bornes de saisie (allocation ARE
+  15-150 €/j, droits 3-36 mois, CA prévisionnel 10-100 % de la capacité annuelle du fondateur,
+  charges 0,6-2 × charges réelles de l'archétype, prix ± 20 % du prix de référence, marketing
+  ≤ 25 % du CA mensuel, apport = facteurs du profil, prêt bancaire 5 000-200 000 €) sont des
+  ordres de grandeur de DESIGN, pas des barèmes — seules les bornes du prêt d'honneur viennent
+  de `LEGAL_FR_2026.aidesCreateur` ; la décision d'octroi bancaire vient du moteur.
+- **Trésorerie de départ affichée (volet 7)** : Σ de flux moteur/joueur (apport + 1er versement
+  ARCE + prêt − frais d'immatriculation) + bonus de difficulté — aucun barème appliqué par
+  l'UI (R2), le dépôt réel est recalculé par `creerPartie`.
+- **Tampon « REDRESSÉ »** : détection des contrôles par marqueur d'identifiant d'événement
+  (`ctrl`/`controle`) — heuristique d'affichage du store, sans effet sur le moteur.
+- **Sauvegarde automatique** : non bloquante — un échec IndexedDB est logué (console.warn),
+  jamais propagé ; la partie continue sans filet.
+- **Pas du prix (cockpit)** : boutons ± = 5 % du prix de référence arrondi à l'euro (design
+  UI, `PanneauDecisions`) ; la saisie libre reste possible.
+- **Défauts du formulaire d'embauche** : poste « Employé polyvalent » et brut de secours
+  2 000 € si l'archétype est introuvable — pré-remplissage modifiable, jamais un barème.
+- **Graphique de trésorerie** : 12 derniers rapports affichés ; la projection du bandeau KPI
+  vient de `projectionTreso` (3 mois, moyenne naïve — voir section P2).
+- **dateExport** : stampée par l'UI au moment de l'export JSON — jamais par le moteur ni par
+  `saves.ts` (R5/R6).
+
 ## Périmètre
 
 - Année légale figée : 2026 (pas d'évolution des barèmes en cours de partie, sauf trajectoires

@@ -1,5 +1,25 @@
 # CHANGELOG — KBIS : EMPIRE
 
+## [0.3.0] — 2026-07-07 — P3 : le jeu est jouable (Phase 0 + cockpit)
+
+- **Simulateur de statut au € près** (cœur pédagogique) : micro / micro-VL / EI réel / EURL-IR /
+  EURL-IS / SASU comparés (cotisations, IR/IS, dividendes, net en poche, compat ARE) via les
+  modules P1 exclusivement — point fixe TNS, ventilation gérant majoritaire, stratégie ARE 0 rému.
+- **Wizard de création en 7 volets Cerfa** : profil fondateur → archétype → étude de marché →
+  simulateur de statut → BP 3 curseurs → financement (ARCE vs ARE, prêt d'honneur, banque) →
+  immatriculation aux vrais coûts (soi-même/legaltech/avocat).
+- **Cockpit** : bandeau KPI (tréso + projection, réputation ★, énergie, Score Légalité), bannette
+  de courriers (événements à choix), rapport mensuel ligne à ligne, échéancier, graphique de
+  trésorerie (Recharts v3), panneau décisions, bouton massif « FIN DU MOIS ».
+- **Charte « paperasse française gamifiée »** : palette Marianne/tampon/surligneur, Bricolage
+  Grotesque + Public Sans + IBM Plex Mono, tampon encreur animé (DÉPOSÉ/PAYÉ/EMBAUCHÉ/REDRESSÉ),
+  dark « encre de nuit » par défaut, mobile-first 360 px, AA, prefers-reduced-motion.
+- **Store Zustand** : nouvellePartie/finDuMois/réponses aux événements, autosave IndexedDB,
+  3 slots + export/import JSON, routage Accueil → Création → Cockpit → Fin.
+- **Sprint finissable prouvé** : test d'intégration 60 mois via le store (seed 4242 → « Patron »),
+  déterminisme de bout en bout, game over routé.
+- **528 tests verts**, typecheck, audit légal, build OK.
+
 ## [0.2.0] — 2026-07-07 — P2 : simulation actes I-II
 
 - **Archétypes** : les 12 business de l'annexe C calibrés (segments, concurrents typés,
