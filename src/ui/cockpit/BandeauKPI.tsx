@@ -1,0 +1,93 @@
+// Bandeau KPI du cockpit — l'en-tête d'imprimé fiscal, collé en haut de l'écran :
+// mois courant, trésorerie (le chiffre qui décide de tout), CA du mois, réputation,
+// énergie du dirigeant et Score Légalité. Composant PUR : il affiche ce que le moteur
+// a retourné, sans jamais recalculer un montant (règle R2).
+
+import { BadgeLegalite } from '../composants/BadgeLegalite'
+import { EtoilesReputation } from '../composants/EtoilesReputation'
+import { JaugeEnergie } from '../composants/JaugeEnergie'
+import { MontantEuro } from '../composants/MontantEuro'
+import { libelleMoisJeu } from './formats'
+
+export interface BandeauKPIProps {
+  moisCalendaire: number
+  annee: number
+  moisDeJeu: number
+  treso: number
+  /** Trois trésoreries projetées par projectionTreso (moteur) — jamais calculées ici. */
+  projection3Mois: number[]
+  caDuMois: number | null
+  reputation: number
+  energie: number
+  scoreLegalite: number
+  onOuvrirSauvegardes: () => void
+}
+
+export function BandeauKPI({
+  moisCalendaire,
+  annee,
+  moisDeJeu,
+  treso,
+  projection3Mois,
+  caDuMois,
+  reputation,
+  energie,
+  scoreLegalite,
+  onOuvrirSauvegardes,
+}: BandeauKPIProps) {
+  return (
+    <header className="sticky top-0 z-30 border-b-2 border-trait bg-fond/95 backdrop-blur">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-3">
+        <div className="flex items-baseline justify-between gap-3">
+          <h1 className="font-display text-lg font-bold tracking-tight sm:text-xl">
+            {libelleMoisJeu(moisCalendaire, annee, moisDeJeu)}
+          </h1>
+          <button
+            type="button"
+            onClick={onOuvrirSauvegardes}
+            className="libelle-cerfa shrink-0 border-2 border-texte bg-carte px-2.5 py-1 text-xs font-semibold hover:bg-texte/10"
+          >
+            Registre des sauvegardes
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
+          <div>
+            <p className="libelle-cerfa text-xs font-semibold opacity-75">Trésorerie</p>
+            <MontantEuro montant={treso} className="text-2xl font-semibold sm:text-3xl" />
+            <p className="text-xs opacity-90">
+              <span className="libelle-cerfa">Projection 3 mois : </span>
+              {projection3Mois.map((montant, i) => (
+                <span key={i}>
+                  <MontantEuro montant={montant} className="text-xs" />
+                  {i < projection3Mois.length - 1 ? ' → ' : ''}
+                </span>
+              ))}
+            </p>
+          </div>
+
+          <div>
+            <p className="libelle-cerfa text-xs font-semibold opacity-75">CA facturé du mois</p>
+            {caDuMois === null ? (
+              <p className="chiffres text-lg">— (premier mois en cours)</p>
+            ) : (
+              <MontantEuro montant={caDuMois} className="text-lg" />
+            )}
+          </div>
+
+          <div>
+            <p className="libelle-cerfa text-xs font-semibold opacity-75">Réputation</p>
+            <EtoilesReputation valeur={reputation} />
+          </div>
+
+          <div>
+            <p className="libelle-cerfa text-xs font-semibold opacity-75">Énergie du dirigeant</p>
+            <JaugeEnergie valeur={energie} />
+          </div>
+
+          <BadgeLegalite score={scoreLegalite} className="self-center" />
+        </div>
+      </div>
+    </header>
+  )
+}
