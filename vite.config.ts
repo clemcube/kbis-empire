@@ -38,12 +38,34 @@ function preloadPolices(): Plugin {
   }
 }
 
+// La feuille de style du bundle est render-bloquante par défaut : sur une connexion lente,
+// RIEN ne peint (splash inline compris) avant son arrivée — mesuré à 2,5 s de FCP sur Pages.
+// On la bascule en préchargement + activation à l'onload : le splash (styles critiques inline
+// dans index.html) peint dès l'HTML ; le CSS est de toute façon appliqué bien avant le montage
+// React (le JS, plus lourd, arrive après). <noscript> garde le chemin bloquant sans JS.
+function cssNonBloquante(): Plugin {
+  return {
+    name: 'kbis:css-non-bloquante',
+    apply: 'build',
+    enforce: 'post',
+    transformIndexHtml(html) {
+      return html.replace(
+        /<link rel="stylesheet"([^>]*?)>/g,
+        (_correspondance, attributs: string) =>
+          `<link rel="preload" as="style"${attributs} onload="this.onload=null;this.rel='stylesheet'">` +
+          `<noscript><link rel="stylesheet"${attributs}></noscript>`,
+      )
+    },
+  }
+}
+
 export default defineConfig({
   base: './',
   plugins: [
     react(),
     tailwindcss(),
     preloadPolices(),
+    cssNonBloquante(),
     // PWA hors-ligne complète : après la première visite, tout le build (JS, CSS, polices
     // woff2, icônes) est précaché — le jeu se joue sans réseau via le fallback déterministe.
     // L'IA WebLLM reste online-only par design : son chunk (« webllm ») est EXCLU du precache
