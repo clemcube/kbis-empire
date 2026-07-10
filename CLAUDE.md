@@ -17,6 +17,10 @@ fallback déterministe). Toujours répondre et coder l'UI en français.
 - **R8** — Chiffre incertain ⇒ `// APPROX` + paramètre isolé dans src/data/ + entrée LIMITES.md.
   Jamais d'invention silencieuse.
 - **R9** — Individus aux actes I-II, pools/segments aux actes III-V. < 200 ms/tour à l'acte V.
+- **R-P** — Pédagogie (docs/PEDAGOGIE.md) : en REALISTE+, aucune obligation déclarative n'est
+  exécutée silencieusement à la place du joueur — chaque déclaration (URSSAF micro, TVA, IS,
+  CFE, DSN) est une action du joueur avec les vraies conséquences 2026 en cas d'oubli. Le but
+  premier du jeu est de préparer à posséder une vraie entreprise ; le fun est le véhicule.
 
 ## Conventions
 
