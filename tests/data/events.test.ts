@@ -964,3 +964,182 @@ describe('EVENTS_ACTE_5 — complétude du pool acte V', () => {
     expect(TIRAGE_EVENEMENTS.seuilEffectifActe5).toBe(1000)
   })
 })
+
+// ————————————————————————————————— P8 — pool 200+ —————————————————————————————————
+
+const NOUVEAUX_P8 = [
+  // Actes I-II — la vie déclarative (écho du Guichet réel)
+  'urssaf-relance-bienveillante',
+  'dgfip-coherence-train-vie',
+  'urssaf-felicitations-annee-modele',
+  'dgfip-degrevement-inattendu',
+  'teleservice-nouvelle-interface',
+  'guichet-unique-maintenance',
+  'mediateur-urssaf-dossier',
+  'donneur-ordre-attestations-express',
+  // Actes I-II — saisonnalité & vie locale
+  'braderie-annuelle',
+  'canicule-episode-tardif',
+  'greve-interpro-nationale',
+  'reseau-chaleur-centre-ville',
+  'fete-musique-terrasses',
+  'rentree-scolaire-budget',
+  'festival-friche-voisine',
+  'coupure-electricite-programmee',
+  // Actes I-II — rééquilibrage des archétypes sous-dotés
+  'laser-certification-aero',
+  'plombier-vague-de-gel',
+  'marketplace-faux-avis',
+  'green-agrement-eco-organisme',
+  'agro-gel-tardif',
+  'jeuvideo-selection-festival',
+  // Acte III — vie sociale
+  'medecine-travail-rattrapage',
+  'formation-securite-obligatoire',
+  'ergonome-rapport-tms',
+  'semaine-quatre-jours-pilote',
+  'barometre-social-restitution',
+  'signalement-alerte-interne',
+  // Acte III — vie commerciale
+  'appel-offres-departement',
+  'grand-compte-plan-progres',
+  'salon-regional-pavillon',
+  'centrale-achat-referencement',
+  'client-historique-rachete',
+  'trophee-entreprise-annee',
+  'cgv-obsoletes-litige',
+  // Acte IV — vie de groupe
+  'comite-groupe-constitution',
+  'centrale-achats-interne',
+  'filiale-debauche-siege',
+  'universite-interne-groupe',
+  'marque-ombrelle-groupe',
+  'politique-voyages-groupe',
+  'filiales-reporting-suffocant',
+] as const
+
+/** Types d'effets EXISTANTS du moteur (union EffetEvenement de eventEngine) — le lot P8 est
+ * 100 % data : aucun événement ne doit mobiliser un effet inventé. */
+const TYPES_EFFETS_CONNUS = new Set([
+  'TRESO_DELTA',
+  'TRESO_DELTA_PCT_CA_ANNUEL',
+  'REPUTATION_DELTA',
+  'ENERGIE_DELTA',
+  'SCORE_LEGALITE_DELTA',
+  'DEMANDE_MULT',
+  'COUT_MULT',
+  'CAPACITE_MULT',
+  'CLIENT_RETARD',
+  'DEPENSE',
+  'CA_DISSIMULE',
+  'COTISATIONS_ELUDEES',
+  'TVA_ELUDEE',
+  'CONTROLE_URSSAF',
+  'CONTROLE_FISCAL',
+  'CLIMAT_SOCIAL_DELTA',
+  'GREVE',
+  'DEPART_DIRECTEUR',
+  'SUBVENTION',
+  'AUDIT_CAC',
+  'CIBLE_MA_SURGIT',
+  'GAP_ACTIVEE',
+  'BRIS_COVENANT_TEST',
+  'GUERRE_DES_PRIX',
+  'OPA_HOSTILE_LANCEE',
+  'PROFIT_WARNING_EXIGE',
+  'CONTROLE_PILIER2',
+  'CONTROLE_PRIX_TRANSFERT',
+  'CHOC_CHANGE',
+  'EMBARGO_PAYS',
+])
+
+function parIdTous(id: string) {
+  const def = EVENTS_TOUS.find((e) => e.id === id)
+  expect(def, `événement « ${id} » absent du pool complet`).toBeDefined()
+  return def!
+}
+
+describe('P8 — pool 200+ et rééquilibrage', () => {
+  it('le pool complet compte au moins 204 événements (objectif spec 200+)', () => {
+    expect(EVENTS_TOUS.length).toBeGreaterThanOrEqual(204)
+  })
+
+  it('a des ids uniques sur le POOL COMPLET (aucune collision entre les cinq pools)', () => {
+    const ids = EVENTS_TOUS.map((e) => e.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('les 42 nouveaux événements P8 sont présents, avec 2 à 3 choix portant chacun au moins un effet', () => {
+    expect(NOUVEAUX_P8.length).toBeGreaterThanOrEqual(40)
+    for (const id of NOUVEAUX_P8) {
+      const def = parIdTous(id)
+      expect(def.choix.length, id).toBeGreaterThanOrEqual(2)
+      expect(def.choix.length, id).toBeLessThanOrEqual(3)
+      for (const choix of def.choix) {
+        expect(choix.libelle.trim().length, id).toBeGreaterThan(0)
+        expect(choix.effets.length, `${id} : choix « ${choix.libelle} » sans effet`).toBeGreaterThanOrEqual(1)
+      }
+    }
+  })
+
+  it("n'utilise que des types d'effets EXISTANTS du moteur (le lot P8 est 100 % data)", () => {
+    for (const def of EVENTS_TOUS) {
+      for (const choix of def.choix) {
+        for (const effet of choix.effets) {
+          expect(TYPES_EFFETS_CONNUS.has(effet.type), `${def.id} : effet inconnu « ${effet.type} »`).toBe(true)
+        }
+      }
+    }
+  })
+
+  it('chaque archétype (clés réelles de ARCHETYPES) a au moins DEUX événements dédiés', () => {
+    for (const archetype of Object.keys(ARCHETYPES)) {
+      const dedies = EVENTS_TOUS.filter((e) => e.tags.archetypes?.includes(archetype))
+      expect(dedies.length, `moins de 2 événements dédiés pour « ${archetype} »`).toBeGreaterThanOrEqual(2)
+    }
+  })
+
+  it('dgfip-coherence-train-vie : réservé aux scores de légalité ≤ 60 (le train de vie ne trahit que les fraudeurs)', () => {
+    const def = parIdTous('dgfip-coherence-train-vie')
+    expect(def.tags.scoreLegaliteMax).toBe(60)
+    expect(def.choix.every((c) => c.effets.some((e) => e.type === 'CONTROLE_FISCAL'))).toBe(true)
+  })
+
+  it('urssaf-felicitations-annee-modele : unique, positif, et chaque choix récompense la légalité', () => {
+    const def = parIdTous('urssaf-felicitations-annee-modele')
+    expect(def.unique).toBe(true)
+    expect(def.negatif).toBe(false)
+    for (const choix of def.choix) {
+      expect(
+        choix.effets.some((e) => e.type === 'SCORE_LEGALITE_DELTA' && e.delta > 0),
+        `choix « ${choix.libelle} » sans bonus de légalité`,
+      ).toBe(true)
+    }
+  })
+
+  it('les nouveaux événements de vie de GROUPE portent le tag groupeRequis', () => {
+    for (const id of [
+      'comite-groupe-constitution',
+      'centrale-achats-interne',
+      'filiale-debauche-siege',
+      'marque-ombrelle-groupe',
+      'filiales-reporting-suffocant',
+    ]) {
+      expect(parIdTous(id).tags.groupeRequis, id).toBe(true)
+    }
+  })
+
+  it('filiale-debauche-siege : au moins un choix vide le poste PRODUCTION (la filiale recrute le siège)', () => {
+    expect(
+      parIdTous('filiale-debauche-siege').choix.some((c) =>
+        c.effets.some((e) => e.type === 'DEPART_DIRECTEUR' && e.poste === 'PRODUCTION'),
+      ),
+    ).toBe(true)
+  })
+
+  it("aucune nouvelle dateExacte : le seul rendez-vous de septembre reste la facturation électronique", () => {
+    for (const id of NOUVEAUX_P8) {
+      expect(parIdTous(id).tags.dateExacte, id).toBeUndefined()
+    }
+  })
+})
