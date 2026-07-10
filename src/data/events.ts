@@ -5,6 +5,7 @@
 
 import { LEGAL_FR_2026 } from './legalFR2026'
 import { GROWTH_2026 } from './growth2026'
+import { COUNTRIES_2026, FX_2026, INTL_2026 } from './countries2026'
 import type { EvenementDef } from '../engine/events/eventEngine'
 
 // ————————————————————————————————— Paramètres de design du tirage —————————————————————————————————
@@ -17,6 +18,10 @@ export const TIRAGE_EVENEMENTS = {
   seuilEffectifActe3: 50,
   /** P5 — acte 4 (fallback effectif) à partir de 250 salariés (aligné ETI, GROWTH_2026.seuils.s250) — l'acte RÉEL vient de sim/acte.ts. */
   seuilEffectifActe4: 250,
+  /** P8 — acte 5 (fallback effectif) à partir de 1 000 salariés — DESIGN aligné sur le jalon
+   * s1000 et le critère d'effectif CSRD (GROWTH_2026.seuils.csrd.employes) ; l'acte V RÉEL
+   * (entrée par filiale hors-UE ou IPO) sera dérivé par sim/acte.ts au lot d'intégration P6. */
+  seuilEffectifActe5: 1000,
   probaZero: 0.45,
   probaUn: 0.4,
   maxParMois: 2,
@@ -3498,5 +3503,1144 @@ export const EVENTS_ACTE_4: EvenementDef[] = [
   },
 ]
 
-/** Pool complet (actes I-IV) — les filtres de tags font le tri au tirage. */
-export const EVENTS_TOUS: EvenementDef[] = [...EVENTS_ACTES_1_2, ...EVENTS_ACTE_3, ...EVENTS_ACTE_4]
+// ————————————————————————————————— Pool acte V (P8) —————————————————————————————————
+// Multinationale cotée (1 000+ salariés, CA consolidé 750 M€+) : le courrier devient dépêche
+// d'agence, convocation AMF, note du board, câble diplomatique commercial ou alerte de la
+// salle des marchés. Les montants d'effets restent du DESIGN à l'échelle groupe (six à sept
+// chiffres, cohérents avec le pool acte IV) ; les valeurs LÉGALES (Pilier 2, CBAM, prix de
+// transfert, CSRD, Sapin 2, conventions fiscales, change) restent des références vers
+// INTL_2026 / COUNTRIES_2026 / FX_2026 / GROWTH_2026 / LEGAL_FR_2026 — règle R1.
+// NOTE (R8) : le seuil de l'offre publique obligatoire (30 %) n'existe pas encore dans les
+// fichiers de vérité légale — les corps le désignent sans le chiffrer ; à ajouter au lot
+// d'intégration P6 (voir LIMITES.md, « Événements acte V »).
+
+const PILIER2 = INTL_2026.pilier2
+const CBAM = INTL_2026.cbam
+const PRIX_TRANSFERT = INTL_2026.prixTransfert
+const CSRD = GROWTH_2026.seuils.csrd
+const [CBAM_PRIX_MIN, CBAM_PRIX_MAX] = CBAM.prixCarbone
+const [PT_SERVICES_MIN, PT_SERVICES_MAX] = PRIX_TRANSFERT.bornesPleineConcurrence.services
+const [, DOUANE_MAX] = INTL_2026.douane.droitsParFamille
+const [CSRD_COUT_MIN, CSRD_COUT_MAX] = CSRD.coutReportingAnnuel
+const [DO_ANNUEL_MIN, DO_ANNUEL_MAX] = GROWTH_2026.grandeEntreprise.assurances.dAndOAnnuel
+const [COUT_COTATION_MIN, COUT_COTATION_MAX] = GROWTH_2026.financement.ipo.coutAnnuelCotation
+
+// Affichage : montant en milliers d'euros, fraction fine en pourcentage à une décimale.
+const enMilliersEuros = (montant: number): number => Math.round(montant / 1_000)
+const pctUneDecimale = (fraction: number): string => nombreFR(Math.round(fraction * 1000) / 10)
+
+// Design — dividende BRUT proposé par la filiale marocaine ; l'effet encaisse le NET de la
+// retenue à la source conventionnelle (COUNTRIES_2026.MA — règle R1, calcul dans ce fichier).
+const DIVIDENDE_BRUT_FILIALE_MA = 600_000
+
+export const EVENTS_ACTE_5: EvenementDef[] = [
+  // ————— Bourse & gouvernance : OPA, AMF, board, activistes —————
+  {
+    id: 'opa-hostile-concurrent',
+    titre: `DÉPÊCHE — « Offre publique non sollicitée sur votre groupe »`,
+    expediteur: `Agence Écofil — dépêche urgente, 9 h 04, trois écrans passés au rouge`,
+    corps: `PARIS (Écofil) — Le groupe Consortial S.E., votre concurrent le mieux capitalisé, annonce avoir franchi en Bourse le seuil réglementaire déclenchant le dépôt obligatoire d'une offre publique sur votre capital. Le communiqué évoque « un projet industriel créateur de valeur pour l'ensemble des parties prenantes », lesquelles n'ont pas été consultées. La prime offerte est qualifiée de « généreuse » par l'initiateur et d'« insultante » par votre directeur financier, les deux adjectifs portant sur le même chiffre. La cotation de votre titre est suspendue dans l'attente d'un communiqué que le marché rédige déjà à votre place.`,
+    tags: { actes: [5] },
+    poids: 2,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Monter la défense : chevalier blanc, avocats, communication de crise`,
+        effets: [
+          { type: 'OPA_HOSTILE_LANCEE' },
+          { type: 'DEPENSE', libelle: `Défense anti-OPA — banques conseils et communication de crise`, montant: 450_000 },
+          { type: 'ENERGIE_DELTA', delta: -8 },
+        ],
+      },
+      {
+        libelle: `S'en remettre au calendrier de l'AMF et convaincre les actionnaires un à un`,
+        effets: [
+          { type: 'OPA_HOSTILE_LANCEE' },
+          { type: 'ENERGIE_DELTA', delta: -6 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -5 },
+        ],
+      },
+      {
+        libelle: `Rencontrer l'assaillant pour négocier un prix « moins insultant »`,
+        effets: [
+          { type: 'OPA_HOSTILE_LANCEE' },
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'convocation-amf-communication',
+    titre: `Convocation — direction des enquêtes et des contrôles`,
+    expediteur: `Autorité des marchés financiers — recommandé, en-tête d'une sobriété étudiée`,
+    corps: `Madame, Monsieur, dans le cadre de ses missions de protection de l'épargne et de bon fonctionnement des marchés, l'Autorité des marchés financiers a ouvert une enquête portant sur l'information financière publiée par votre groupe, dont certains éléments prospectifs paraissent avoir entretenu, selon les termes du rapport préliminaire, « un optimisme que la comptabilité ne partageait pas ». Vous êtes convoqué dans nos locaux, où vous pourrez vous faire assister du conseil de votre choix. L'Autorité vous remercie de votre coopération.`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Coopérer pleinement, avocats en nombre pair`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Avocats boursiers — assistance à l'enquête AMF`, montant: 150_000 },
+          { type: 'ENERGIE_DELTA', delta: -6 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Solliciter une composition administrative (transiger, sans plaider)`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Composition administrative AMF — montant transigé`, montant: 350_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Contester la matérialité des faits, ligne à ligne`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Contentieux AMF — contestation au fond`, montant: 250_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -6 },
+          { type: 'ENERGIE_DELTA', delta: -6 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'delit-initie-cadre',
+    titre: `Signalement — opérations suspectes détectées sur votre titre`,
+    expediteur: `AMF — cellule de surveillance des marchés, note confidentielle à l'émetteur`,
+    corps: `La cellule de surveillance des marchés a détecté des interventions « remarquablement synchronisées » avec vos annonces : un membre de votre direction financière a systématiquement acheté la veille des bonnes nouvelles et vendu la veille des mauvaises, régularité que le rapport qualifie de « statistiquement inaccessible au talent ». Une enquête pour manquement d'initié est ouverte. L'intéressé, interrogé, invoque « une intuition de marché », défense dont votre direction juridique évalue l'espérance de vie à une audition.`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Suspendre l'intéressé, coopérer avec l'AMF et assumer publiquement`,
+        effets: [
+          { type: 'DEPART_DIRECTEUR', poste: 'FINANCE' },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 3 },
+          { type: 'REPUTATION_DELTA', delta: -0.2 },
+        ],
+      },
+      {
+        libelle: `Attendre l'issue de l'enquête sans rien changer`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -8 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Organiser son départ « pour convenances personnelles »`,
+        effets: [
+          { type: 'DEPART_DIRECTEUR', poste: 'FINANCE' },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -6 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'activiste-spin-off',
+    titre: `Lettre ouverte au conseil d'administration — fonds Meridian Value`,
+    expediteur: `Un fonds activiste — quarante pages, publiées avant d'être reçues`,
+    corps: `Le fonds Meridian Value, détenteur d'une participation « significative quoique récente », adresse au conseil une lettre ouverte concluant que votre groupe « vaut davantage en morceaux qu'en entier », démonstration appuyée par une somme des parties dont chaque partie a été arrondie vers le haut. Il exige la scission de votre division la plus rentable, deux sièges au conseil et « une discipline capitalistique nouvelle ». La presse a reçu la lettre avant vous, détail qui renseigne utilement sur la suite des événements.`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Ouvrir une revue stratégique du portefeuille — et gagner du temps`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Banque conseil — revue stratégique du portefeuille`, montant: 180_000 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+      {
+        libelle: `Refuser publiquement le démantèlement, troupes ressoudées`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 4 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Concéder un siège au conseil et un comité ad hoc`,
+        effets: [
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -4 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'profit-warning-board',
+    titre: `Note du conseil d'administration — révision des perspectives annuelles`,
+    expediteur: `Le président du comité d'audit — note manuscrite jointe : « avant vendredi »`,
+    corps: `Le comité d'audit constate que le consensus des analystes repose sur des objectifs que vos remontées mensuelles ont cessé de fréquenter. Le conseil, réuni hors votre présence — précision que le compte rendu apporte spontanément —, exige la publication d'un avertissement sur résultats « dans les délais et les formes prescrits par la réglementation boursière ». La note rappelle que l'information privilégiée doit être communiquée au marché « dès que possible », expression que le régulateur interprète, pour sa part, sans aucune souplesse.`,
+    tags: { actes: [5] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Publier l'avertissement avant l'ouverture, sobrement`,
+        effets: [
+          { type: 'PROFIT_WARNING_EXIGE' },
+          { type: 'REPUTATION_DELTA', delta: -0.2 },
+          { type: 'DEMANDE_MULT', facteur: 0.96, moisDuree: 3 },
+        ],
+      },
+      {
+        libelle: `Publier, assorti d'un plan d'économies chiffré`,
+        effets: [
+          { type: 'PROFIT_WARNING_EXIGE' },
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+          { type: 'COUT_MULT', facteur: 0.98, moisDuree: 6 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -6 },
+        ],
+      },
+      {
+        libelle: `Enrober l'avertissement en « point d'étape contrasté »`,
+        effets: [
+          { type: 'PROFIT_WARNING_EXIGE' },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -7 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'short-seller-rapport',
+    titre: `DÉPÊCHE — « Un vendeur à découvert publie 92 pages sur votre groupe »`,
+    expediteur: `Agence Écofil — dépêche, 7 h 58, deux minutes avant l'ouverture`,
+    corps: `NEW YORK (Écofil) — Le fonds Blackbriar Research publie un rapport intitulé « L'empire des approximations » et annonce une position vendeuse sur votre titre. Le document alterne erreurs factuelles grossières et questions précisément dérangeantes, dans des proportions calculées pour que le démenti des premières fasse oublier l'absence de réponse aux secondes. Le titre décroche en préouverture. Le fonds précise « n'avoir aucun conflit d'intérêts, hormis l'évidence ».`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Réfuter point par point, annexes à l'appui`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Réponse au rapport à charge — audit indépendant et conseils`, montant: 90_000 },
+          { type: 'ENERGIE_DELTA', delta: -6 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+        ],
+      },
+      {
+        libelle: `Ignorer : « nous ne commentons pas les positions spéculatives »`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: -0.3 },
+          { type: 'DEMANDE_MULT', facteur: 0.95, moisDuree: 3 },
+        ],
+      },
+      {
+        libelle: `Attaquer en diffamation sur les erreurs les plus grossières`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Contentieux en diffamation — vendeur à découvert`, montant: 200_000 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'ag-say-on-pay',
+    titre: `Résolution contestée — vote sur la rémunération du dirigeant`,
+    expediteur: `Votre secrétaire du conseil — projection des votes, colonne rouge dominante`,
+    corps: `Les agences de conseil en vote recommandent le rejet de la résolution relative à votre rémunération, dont la part variable atteint, selon leur rapport, « des sommets que les résultats ne fréquentent pas ». L'assemblée générale approche, les investisseurs institutionnels « s'interrogent » — verbe dont chacun connaît la traduction —, et votre service communication prépare deux discours, un par issue du vote, dont un seul comporte le mot « humilité ».`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Réduire volontairement la part variable avant le vote`,
+        effets: [
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 5 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+      {
+        libelle: `Maintenir la résolution et assumer le bras de fer`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: -0.2 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -5 },
+        ],
+      },
+      {
+        libelle: `Roadshow de gouvernance auprès des institutionnels`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Roadshow de gouvernance — logistique et conseils`, montant: 70_000 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'indice-boursier-entree',
+    titre: `DÉPÊCHE — « Votre groupe entre dans l'indice de référence »`,
+    expediteur: `Agence Écofil — dépêche de clôture, champagne aperçu au service financier`,
+    corps: `PARIS (Écofil) — Le comité scientifique des indices annonce l'entrée de votre groupe dans l'indice de référence de la place, à la faveur d'une capitalisation flottante « durablement conforme aux critères ». Les fonds indiciels devront désormais acheter votre titre sans opinion sur votre stratégie, situation que votre directeur financier qualifie de « clientèle idéale ». Le coût annuel de la cotation — de ${enMilliersEuros(COUT_COTATION_MIN)} à ${enMilliersEuros(COUT_COTATION_MAX)} k€ selon la place — reste, lui, parfaitement indifférent à cette bonne nouvelle.`,
+    tags: { actes: [5] },
+    poids: 2,
+    unique: true,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Communiquer sobrement et laisser l'indice travailler`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: 0.2 },
+          { type: 'DEMANDE_MULT', facteur: 1.03, moisDuree: 3 },
+        ],
+      },
+      {
+        libelle: `Capitaliser : campagne « champion national »`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Campagne institutionnelle — entrée dans l'indice`, montant: 130_000 },
+          { type: 'REPUTATION_DELTA', delta: 0.3 },
+          { type: 'DEMANDE_MULT', facteur: 1.05, moisDuree: 4 },
+        ],
+      },
+    ],
+  },
+
+  // ————— Fisc international : Pilier 2, prix de transfert, taxes locales —————
+  {
+    id: 'controle-pilier2',
+    titre: `Avis d'examen — imposition minimale mondiale (Pilier 2)`,
+    expediteur: `DGFiP — Direction des vérifications nationales et internationales, cellule Pilier 2`,
+    corps: `Madame, Monsieur, votre groupe déclarant un chiffre d'affaires consolidé supérieur à ${enMillionsEuros(PILIER2.seuilCAConsolide)} millions d'euros, il entre dans le champ de l'imposition minimale mondiale. Nos services procéderont à l'examen du taux effectif d'imposition de chacune de vos juridictions d'implantation : toute juridiction imposée en deçà de ${pctEntier(PILIER2.teiMinimum)} % donnera lieu à un impôt complémentaire, que votre direction fiscale appelle « top-up » et nos services « dû ». La Direction générale des Finances publiques vous remercie de votre coopération.`,
+    tags: { actes: [5], filialesEtrangeresRequises: true },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Mobiliser les fiscalistes et documenter juridiction par juridiction`,
+        effets: [
+          { type: 'CONTROLE_PILIER2' },
+          { type: 'DEPENSE', libelle: `Honoraires — documentation Pilier 2 du groupe`, montant: 220_000 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+      {
+        libelle: `Laisser la direction fiscale gérer « comme d'habitude »`,
+        effets: [
+          { type: 'CONTROLE_PILIER2' },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -3 },
+          { type: 'ENERGIE_DELTA', delta: -7 },
+        ],
+      },
+      {
+        libelle: `Restructurer préventivement les implantations à taux réduit`,
+        effets: [
+          { type: 'CONTROLE_PILIER2' },
+          { type: 'DEPENSE', libelle: `Restructuration des juridictions à fiscalité réduite`, montant: 380_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'controle-prix-transfert',
+    titre: `Avis de vérification — politique de prix de transfert du groupe`,
+    expediteur: `DGFiP — DVNI, brigade des affaires internationales`,
+    corps: `Madame, Monsieur, une vérification portant sur la politique de prix de transfert de votre groupe sera engagée, votre chiffre d'affaires excédant le seuil de documentation obligatoire de ${enMillionsEuros(PRIX_TRANSFERT.seuilDocumentationCA)} millions d'euros. Le service examinera notamment la rémunération de vos prestations intragroupe, dont la pleine concurrence supposerait une marge comprise entre ${pctEntier(PT_SERVICES_MIN)} et ${pctEntier(PT_SERVICES_MAX)} % — fourchette que certains de vos flux ne fréquentent que par survol. La documentation maîtresse et les fichiers locaux sont attendus sous trente jours. La Direction générale des Finances publiques vous remercie de votre coopération.`,
+    tags: { actes: [5], filialesEtrangeresRequises: true },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Produire la documentation complète dans le délai`,
+        effets: [
+          { type: 'CONTROLE_PRIX_TRANSFERT' },
+          { type: 'DEPENSE', libelle: `Documentation des prix de transfert — production au contrôle`, montant: 160_000 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Produire « l'essentiel », le reste étant « en cours de finalisation »`,
+        effets: [
+          { type: 'CONTROLE_PRIX_TRANSFERT' },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -6 },
+        ],
+      },
+      {
+        libelle: `Solliciter un accord préalable de prix pour sécuriser l'avenir`,
+        effets: [
+          { type: 'CONTROLE_PRIX_TRANSFERT' },
+          { type: 'DEPENSE', libelle: `Accord préalable en matière de prix de transfert — instruction`, montant: 260_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 3 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'documentation-prix-transfert',
+    titre: `Note interne — mise à jour annuelle de la documentation des prix de transfert`,
+    expediteur: `Votre directrice fiscale — note avec un passage en gras, fait rarissime`,
+    corps: `La direction fiscale rappelle que la documentation des prix de transfert doit être tenue à jour et disponible « à première demande » de l'administration, votre groupe dépassant le seuil de ${enMillionsEuros(PRIX_TRANSFERT.seuilDocumentationCA)} millions d'euros de chiffre d'affaires. Le fichier local de votre filiale la plus lointaine date, en l'état, d'une réorganisation antérieure : il décrit avec une grande précision des flux qui n'existent plus, qualité documentaire dont la valeur probante fait débat au sein même du service.`,
+    tags: { actes: [5], filialesEtrangeresRequises: true },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Confier la mise à jour à un cabinet international`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Mise à jour de la documentation prix de transfert — cabinet`, montant: 130_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Actualiser en interne, au fil de l'eau`,
+        effets: [
+          { type: 'ENERGIE_DELTA', delta: -5 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'taxe-gafa-pays-tiers',
+    titre: `Câble commercial — taxe sur les services numériques votée à votre encontre`,
+    expediteur: `Service économique de l'ambassade de France — câble « diffusion restreinte »`,
+    corps: `Le service économique signale l'adoption, par un partenaire commercial de premier plan, d'une taxe sur les services numériques visant « les groupes étrangers dont la contribution fiscale locale ne reflète pas l'empreinte économique ». La définition, d'une précision remarquable, correspond à votre groupe et à deux autres. Le câble note que les négociations multilatérales sur le sujet « progressent », le verbe étant employé dans son acception diplomatique, c'est-à-dire sans complément de temps.`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Provisionner et acquitter la taxe locale`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Taxe locale sur les services numériques — exercice en cours`, montant: 250_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 1 },
+        ],
+      },
+      {
+        libelle: `Contester devant les instances locales et saisir l'OCDE`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Contentieux fiscal local — taxe services numériques`, montant: 120_000 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Répercuter la taxe sur les clients du pays`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 0.96, moisDuree: 6 },
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'retenue-source-dividendes',
+    titre: `Remontée de dividende — filiale de Casablanca`,
+    expediteur: `Le directeur financier de votre filiale marocaine — courriel, pièce jointe en dirhams`,
+    corps: `Votre filiale marocaine, bénéficiaire pour le troisième exercice consécutif, propose la distribution d'un dividende de ${enMilliersEuros(DIVIDENDE_BRUT_FILIALE_MA)} k€. La convention fiscale prévoit une retenue à la source de ${pctEntier(COUNTRIES_2026.MA.retenueSourceDividendesVersFR)} % au profit du Trésor local, que le directeur financier présente comme « la participation du Royaume à votre réussite ». Le solde remontera à la holding, où le régime mère-fille l'attend avec la quote-part d'usage.`,
+    tags: { actes: [5], filialesEtrangeresRequises: true },
+    poids: 4,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Remonter le dividende, retenue à la source déduite`,
+        effets: [
+          {
+            type: 'TRESO_DELTA',
+            montant: Math.round(DIVIDENDE_BRUT_FILIALE_MA * (1 - COUNTRIES_2026.MA.retenueSourceDividendesVersFR)),
+          },
+        ],
+      },
+      {
+        libelle: `Réinvestir sur place dans l'extension de l'usine`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 1.04, moisDuree: 8 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 2 },
+        ],
+      },
+    ],
+  },
+
+  // ————— Commerce international : CBAM, douanes, embargo, change —————
+  {
+    id: 'cbam-fin-quotas-gratuits',
+    titre: `Mécanisme d'ajustement carbone aux frontières — fin de la période de transition`,
+    expediteur: `Direction générale des douanes et droits indirects — bureau CBAM`,
+    corps: `Madame, Monsieur, vos importations de produits couverts par le mécanisme d'ajustement carbone aux frontières (${CBAM.produits.slice(0, 4).join(', ')}…) excèdent le seuil de minimis de ${CBAM.seuilMinimisTonnesAn} tonnes par an. À compter de ${CBAM.achatCertificatsApartirDe}, l'achat de certificats est exigé pour chaque tonne de CO₂ incorporée, à un prix adossé au marché des quotas — entre ${CBAM_PRIX_MIN} et ${CBAM_PRIX_MAX} € la tonne — et la part couverte par des quotas gratuits est désormais nulle. À titre d'illustration, une tonne d'acier importée incorpore ${nombreFR(CBAM.intensiteCarbone.acier)} tonne de CO₂, arithmétique que vos acheteurs découvrent avec émotion. Les douanes vous remercient de votre coopération.`,
+    tags: { actes: [5] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Acheter les certificats et répercuter le surcoût`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.05, moisDuree: 12 },
+          { type: 'DEMANDE_MULT', facteur: 0.98, moisDuree: 6 },
+        ],
+      },
+      {
+        libelle: `Décarboner l'amont : fournisseurs bas carbone certifiés`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Requalification de la chaîne fournisseurs — bas carbone`, montant: 550_000 },
+          { type: 'COUT_MULT', facteur: 1.02, moisDuree: 12 },
+          { type: 'REPUTATION_DELTA', delta: 0.2 },
+        ],
+      },
+      {
+        libelle: `Se fier aux attestations d'émissions du fournisseur le moins-disant`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -8 },
+          { type: 'COUT_MULT', facteur: 1.01, moisDuree: 6 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'choc-change-dollar',
+    titre: `Alerte de la salle des marchés — décrochage du dollar`,
+    expediteur: `Votre salle des marchés — 6 h 12, trois points d'exclamation, fait sans précédent`,
+    corps: `Le dollar a décroché cette nuit face à l'euro dans des proportions que les modèles internes qualifiaient d'« improbables à horizon de vie humaine ». Vos flux américains, convertis au cours du jour, fondent à proportion ; la volatilité mensuelle retenue par le modèle (${nombreFR(FX_2026.volatiliteMensuelle.USD * 100)} %) vient d'être consommée en une séance. La salle rappelle que la couverture à terme, dont le coût annuel s'étend de ${pctUneDecimale(FX_2026.couvertureForward.coutAnnuelMin)} à ${pctUneDecimale(FX_2026.couvertureForward.coutAnnuelMax)} % du notionnel, « aurait été moins chère hier » — observation exacte et parfaitement inutile.`,
+    tags: { actes: [5], filialesEtrangeresRequises: true },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Encaisser le choc sans couverture`,
+        effets: [{ type: 'CHOC_CHANGE', pays: 'US', facteur: 0.88, moisDuree: 6 }],
+      },
+      {
+        libelle: `Couvrir en urgence le reste de l'exposition`,
+        effets: [
+          { type: 'CHOC_CHANGE', pays: 'US', facteur: 0.94, moisDuree: 6 },
+          { type: 'DEPENSE', libelle: `Couverture de change en urgence — primes et marge des contreparties`, montant: 140_000 },
+        ],
+      },
+      {
+        libelle: `Basculer la facturation américaine en euros`,
+        effets: [
+          { type: 'CHOC_CHANGE', pays: 'US', facteur: 0.92, moisDuree: 6 },
+          { type: 'DEMANDE_MULT', facteur: 0.97, moisDuree: 6 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'choc-change-zloty',
+    titre: `Alerte de la salle des marchés — envolée du zloty`,
+    expediteur: `Votre salle des marchés — note du matin, ton faussement neutre`,
+    corps: `La devise polonaise s'apprécie fortement après un relèvement de taux surprise ; votre base de coûts de Wrocław, convertie en euros, enfle à proportion. La note rappelle que l'implantation avait été décidée « sur un différentiel de coût considéré comme structurel » (indice ${COUNTRIES_2026.PL.indiceCoutSalarial} contre 100 en France), le structurel venant de prendre un caractère conjoncturel. La salle propose « des solutions », mot qui désigne ici des produits dérivés.`,
+    tags: { actes: [5], filialesEtrangeresRequises: true },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Couvrir l'exposition au zloty pour l'exercice`,
+        effets: [
+          { type: 'CHOC_CHANGE', pays: 'PL', facteur: 1.03, moisDuree: 6 },
+          { type: 'DEPENSE', libelle: `Couverture de change — exposition zloty`, montant: 90_000 },
+        ],
+      },
+      {
+        libelle: `Subir : le différentiel de coût reste favorable`,
+        effets: [
+          { type: 'CHOC_CHANGE', pays: 'PL', facteur: 1.08, moisDuree: 6 },
+          { type: 'COUT_MULT', facteur: 1.02, moisDuree: 6 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'embargo-export',
+    titre: `Câble diplomatique commercial — mesures restrictives visant un marché majeur`,
+    expediteur: `Ministère de l'Europe et des Affaires étrangères — direction de la diplomatie économique`,
+    corps: `Madame, Monsieur, à la suite de l'adoption d'un train de mesures restrictives, les exportations vers la Chine des biens et services relevant de votre nomenclature sont suspendues jusqu'à nouvel ordre. Les contrats en cours devront être gelés « dans le respect du droit applicable et des stipulations contractuelles », deux corpus dont la conciliation fera la fortune de plusieurs cabinets. Votre filiale locale demeure autorisée à exister, privilège dont le périmètre exact sera précisé par circulaire. Le ministère vous remercie de votre coopération.`,
+    tags: { actes: [5], filialesEtrangeresRequises: true },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Se conformer : gel immédiat des expéditions`,
+        effets: [
+          { type: 'EMBARGO_PAYS', pays: 'CN', moisDuree: 12 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+      {
+        libelle: `Réacheminer « via un distributeur tiers » d'un pays voisin`,
+        effets: [
+          { type: 'EMBARGO_PAYS', pays: 'CN', moisDuree: 12 },
+          { type: 'TRESO_DELTA', montant: 180_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -15 },
+        ],
+      },
+      {
+        libelle: `Déposer une demande de licence d'exportation dérogatoire`,
+        effets: [
+          { type: 'EMBARGO_PAYS', pays: 'CN', moisDuree: 12 },
+          { type: 'DEPENSE', libelle: `Dossier de licence d'exportation dérogatoire`, montant: 70_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'greve-filiale-etrangere',
+    titre: `Grève reconductible — site de production de votre filiale polonaise`,
+    expediteur: `Le directeur de la filiale de Wrocław — appel à 5 h 50, vocabulaire de crise`,
+    corps: `Le personnel de votre filiale polonaise a voté la grève reconductible et revendique un alignement salarial sur les standards du groupe. La note interne rappelle que l'indice de coût salarial local (${COUNTRIES_2026.PL.indiceCoutSalarial} contre 100 en France) fonde précisément la présence du groupe dans le pays — argument que la direction locale juge « exact, mais difficile à porter en assemblée générale du personnel ». Les piquets sont décrits comme « déterminés et bien organisés », la seconde qualité étant la plus préoccupante.`,
+    tags: { actes: [5], filialesEtrangeresRequises: true },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Négocier une hausse locale pluriannuelle`,
+        effets: [
+          { type: 'COUT_MULT', facteur: 1.02, moisDuree: 12 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 4 },
+        ],
+      },
+      {
+        libelle: `Tenir : la grève coûtera moins cher que l'alignement`,
+        effets: [
+          { type: 'GREVE', joursParMois: 8, moisDuree: 2 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -7 },
+        ],
+      },
+      {
+        libelle: `Évoquer publiquement une « revue de l'empreinte industrielle »`,
+        effets: [
+          { type: 'GREVE', joursParMois: 4, moisDuree: 1 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -10 },
+          { type: 'REPUTATION_DELTA', delta: -0.2 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'droits-douane-surprise',
+    titre: `Câble commercial — relèvement unilatéral des droits de douane`,
+    expediteur: `Service économique régional — câble, tableau des lignes tarifaires en annexe`,
+    corps: `Un partenaire commercial majeur relève ses droits de douane sur votre famille de produits, la ligne tarifaire rejoignant sans préavis la borne haute des barèmes (${pctEntier(DOUANE_MAX)} %). Le communiqué local présente la mesure comme « un rééquilibrage des conditions de concurrence », le rééquilibrage étant, comme souvent, orienté. Vos incoterms mettent les droits à la charge de l'acheteur ou du vendeur selon des stipulations que trois de vos contrats estiment chacune contraires.`,
+    tags: { actes: [5] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Répercuter les droits sur les prix locaux`,
+        effets: [{ type: 'DEMANDE_MULT', facteur: 0.95, moisDuree: 6 }],
+      },
+      {
+        libelle: `Absorber pour tenir les parts de marché`,
+        effets: [{ type: 'COUT_MULT', facteur: 1.04, moisDuree: 6 }],
+      },
+      {
+        libelle: `Déplacer l'assemblage final dans la zone tarifaire`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Transfert de l'assemblage final — zone tarifaire`, montant: 450_000 },
+          { type: 'COUT_MULT', facteur: 0.99, moisDuree: 12 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'couverture-change-comite',
+    titre: `Note de la salle des marchés — politique de couverture de change`,
+    expediteur: `Votre trésorier groupe — note trimestrielle, graphiques en nuancier de gris`,
+    corps: `Le comité des risques observe que l'exposition du groupe aux devises n'est couverte « qu'en cas d'inquiétude du trésorier », politique dont le caractère systématique reste à démontrer. La couverture à terme de l'ensemble des flux coûterait de ${pctUneDecimale(FX_2026.couvertureForward.coutAnnuelMin)} à ${pctUneDecimale(FX_2026.couvertureForward.coutAnnuelMax)} % du notionnel par an — le prix, note la synthèse, « d'une nuit de sommeil par comité ». La décision vous revient, le trésorier ayant « déjà donné son avis, plusieurs fois, par écrit ».`,
+    tags: { actes: [5], filialesEtrangeresRequises: true },
+    poids: 3,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Adopter une couverture systématique du budget`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Programme annuel de couverture de change — primes forward`, montant: 110_000 },
+          { type: 'ENERGIE_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Rester exposé et assumer la volatilité`,
+        effets: [{ type: 'ENERGIE_DELTA', delta: -2 }],
+      },
+    ],
+  },
+
+  // ————— ESG, réputation & société —————
+  {
+    id: 'enquete-journalistique-internationale',
+    titre: `Demande de réponses — consortium international de journalistes d'investigation`,
+    expediteur: `Le consortium — courriel commun de quatorze rédactions, délai de réponse : 72 heures`,
+    corps: `Quatorze rédactions de onze pays publieront la semaine prochaine une enquête commune sur les pratiques fiscales et sociales de votre groupe, fondée sur « des documents internes dont l'authenticité a été vérifiée » — formulation qui répond à une question que vous n'aviez pas encore posée publiquement. Le questionnaire joint compte soixante-trois questions, numérotées, dont la seule lecture constitue une expérience. Toute absence de réponse sera mentionnée comme telle, question par question.`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Répondre aux soixante-trois questions, en droit et en fait`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Cellule de réponse — enquête internationale`, montant: 120_000 },
+          { type: 'ENERGIE_DELTA', delta: -7 },
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+        ],
+      },
+      {
+        libelle: `Une déclaration générale « de transparence », sans les réponses`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: -0.3 },
+          { type: 'DEMANDE_MULT', facteur: 0.94, moisDuree: 4 },
+        ],
+      },
+      {
+        libelle: `Judiciariser : mise en demeure aux quatorze rédactions`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Mises en demeure — consortium de rédactions`, montant: 220_000 },
+          { type: 'REPUTATION_DELTA', delta: -0.2 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -4 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'notation-esg-degradee',
+    titre: `Communiqué — dégradation de votre notation extra-financière`,
+    expediteur: `L'agence de notation ESG — communiqué, méthodologie en annexe, 214 pages`,
+    corps: `L'agence abaisse la note ESG du groupe de deux crans, invoquant « un écart persistant entre la trajectoire publiée et les indicateurs constatés », l'écart étant illustré par vos propres chiffres, aimablement mis en regard. Trois fonds « article 9 » devront céder leur position, et votre prochaine émission obligataire s'annoncera « verte » avec davantage de difficulté. Le service développement durable rappelle avoir « alerté en interne », et produit les courriels.`,
+    tags: { actes: [5] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Plan de remédiation chiffré et audité`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Plan de remédiation ESG — audit et jalons publics`, montant: 280_000 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+          { type: 'COUT_MULT', facteur: 1.01, moisDuree: 12 },
+        ],
+      },
+      {
+        libelle: `Contester la méthodologie des 214 pages`,
+        effets: [
+          { type: 'ENERGIE_DELTA', delta: -4 },
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+        ],
+      },
+      {
+        libelle: `Réécrire la communication plutôt que la trajectoire`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -6 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'fondation-sommee-expliquer',
+    titre: `Demande d'explications — emploi des fonds de votre fondation d'entreprise`,
+    expediteur: `La Cour des comptes — référé, publication au rapport annuel envisagée`,
+    corps: `Dans le cadre du contrôle de l'emploi des fonds issus de la générosité et des avantages fiscaux qui s'y attachent, la Cour observe que votre fondation d'entreprise a consacré, sur le dernier exercice, une part prépondérante de ses ressources à « des frais de fonctionnement, de communication et de réception », la part résiduelle allant aux causes soutenues. Le rapport note que le gala annuel de la fondation a coûté davantage que l'ensemble de ses subventions distribuées, performance dont la Cour « prend acte ». Vos observations sont attendues sous deux mois.`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Publier les comptes détaillés et réformer la gouvernance`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Refonte de la gouvernance de la fondation`, montant: 90_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+        ],
+      },
+      {
+        libelle: `Recapitaliser la fondation et doubler les subventions distribuées`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Dotation complémentaire — fondation d'entreprise`, montant: 200_000 },
+          { type: 'REPUTATION_DELTA', delta: 0.2 },
+        ],
+      },
+      {
+        libelle: `Mettre la fondation « en sommeil », sans bruit`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: -0.2 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'rappel-produit-mondial',
+    titre: `DÉPÊCHE — « Rappel mondial : votre produit phare en cause »`,
+    expediteur: `Votre directeur qualité, puis l'agence Écofil, dans cet ordre, à onze minutes d'écart`,
+    corps: `Un défaut de série affectant votre produit le plus vendu est confirmé sur trois continents ; deux autorités de surveillance des marchés ont ouvert des procédures et une troisième « suit la situation avec attention », formule dont le degré de menace est abondamment documenté. Le protocole de rappel mondial est prêt — il a été rédigé, comme tous les bons protocoles, en espérant ne jamais servir. Chaque heure de retard se lit désormais en parts de marché et en capitaux propres.`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Rappel volontaire mondial, immédiat et assumé`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Rappel produit mondial — logistique, remplacement, hotlines`, montant: 1_200_000 },
+          { type: 'DEMANDE_MULT', facteur: 0.92, moisDuree: 4 },
+          { type: 'REPUTATION_DELTA', delta: 0.2 },
+        ],
+      },
+      {
+        libelle: `Rappel ciblé sur les seuls lots tracés`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Rappel produit ciblé — lots identifiés`, montant: 450_000 },
+          { type: 'DEMANDE_MULT', facteur: 0.9, moisDuree: 6 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -6 },
+        ],
+      },
+      {
+        libelle: `Attendre les injonctions officielles`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -10 },
+          { type: 'REPUTATION_DELTA', delta: -0.4 },
+          { type: 'DEMANDE_MULT', facteur: 0.85, moisDuree: 6 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'data-center-souverainete',
+    titre: `Audition parlementaire — souveraineté de vos données stratégiques`,
+    expediteur: `Commission d'enquête parlementaire — convocation, retransmission publique`,
+    corps: `Une commission d'enquête sur la souveraineté numérique convoque votre directeur des systèmes d'information : l'ensemble des données industrielles du groupe est hébergé chez un fournisseur de cloud soumis à des lois extraterritoriales, situation que votre contrat qualifie de « conforme à l'état de l'art » et la commission de « dépendance librement consentie ». La retransmission sera publique, les questions sont préparées, et vos réponses seront comparées à vos déclarations antérieures, dont la commission dispose en version surlignée.`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: true,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Annoncer la migration vers un hébergeur qualifié souverain`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Migration cloud souverain — données industrielles`, montant: 650_000 },
+          { type: 'COUT_MULT', facteur: 1.02, moisDuree: 12 },
+          { type: 'REPUTATION_DELTA', delta: 0.2 },
+        ],
+      },
+      {
+        libelle: `Chiffrement renforcé, clés conservées en interne`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Programme de chiffrement — gestion souveraine des clés`, montant: 180_000 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Défendre le statu quo au nom de la performance`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: -0.2 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'csrd-rapport-durabilite',
+    titre: `Rapport de durabilité (CSRD) — observations de l'organisme de vérification`,
+    expediteur: `Votre vérificateur de durabilité — lettre de mission, réserves pré-imprimées`,
+    corps: `Votre groupe, dépassant ${CSRD.employes} salariés et ${enMillionsEuros(CSRD.ca)} millions d'euros de chiffre d'affaires, publie un rapport de durabilité soumis à vérification indépendante. L'organisme tiers relève que quatorze indicateurs requis reposent sur « des estimations dont la méthode reste à formaliser », formule de vérificateur signifiant qu'ils ont été estimés en réunion. Le coût annuel de l'exercice, de ${enMilliersEuros(CSRD_COUT_MIN)} à ${enMilliersEuros(CSRD_COUT_MAX)} k€ selon la place, est présenté comme « un investissement dans la confiance ».`,
+    tags: { actes: [5] },
+    poids: 4,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Outiller la collecte : données auditables dès l'an prochain`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Outillage du reporting de durabilité (CSRD)`, montant: 300_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Publier avec les réserves de l'organisme`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'lanceur-alerte-sapin2',
+    titre: `Signalement interne — dispositif anticorruption (loi Sapin 2)`,
+    expediteur: `Votre référent alerte — canal sécurisé, accusé de réception horodaté`,
+    corps: `Le dispositif d'alerte interne — obligatoire au-delà de ${GROWTH_2026.grandeEntreprise.sapin2SeuilSalaries} salariés — a recueilli un signalement circonstancié : des « commissions d'apporteur d'affaires » auraient accompagné trois contrats export, versées à une société de conseil dont l'effectif se limite au gérant et dont l'adresse est une villa balnéaire. Le lanceur d'alerte bénéficie de la protection légale ; le dossier, lui, ne protège personne. L'Agence française anticorruption s'invite statistiquement dans ce genre d'histoires.`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Enquête interne indépendante, résultats présentés au conseil`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Enquête interne indépendante — commissions export`, montant: 190_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 3 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+      {
+        libelle: `Révélation spontanée au parquet, convention judiciaire en ligne de mire`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Révélation spontanée — négociation d'une convention judiciaire`, montant: 550_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 5 },
+          { type: 'REPUTATION_DELTA', delta: -0.2 },
+        ],
+      },
+      {
+        libelle: `Requalifier les commissions en « frais commerciaux »`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -14 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -5 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'cyber-attaque-etatique',
+    titre: `Alerte de niveau maximal — intrusion attribuée à un acteur étatique`,
+    expediteur: `Votre RSSI, puis l'ANSSI — conférence téléphonique sécurisée`,
+    corps: `L'intrusion détectée dans les systèmes industriels du groupe est attribuée « avec un niveau de confiance élevé » à un groupe d'attaquants lié à un État, dont l'intérêt pour vos plans de fabrication relève, selon l'ANSSI, « de l'espionnage économique classiquement structuré ». Les attaquants sont présents « depuis plusieurs mois », discrets, méthodiques, et mieux documentés sur votre réseau que votre propre direction informatique — comparaison que le rapport établit sans méchanceté.`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Remédiation complète sous pilotage ANSSI`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Remédiation cyber — pilotage ANSSI et prestataires qualifiés`, montant: 500_000 },
+          { type: 'CAPACITE_MULT', facteur: 0.85, moisDuree: 2 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Nettoyage discret, sans notification`,
+        effets: [
+          { type: 'SCORE_LEGALITE_DELTA', delta: -9 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+      {
+        libelle: `Reconstruire le réseau industriel segment par segment`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Reconstruction du réseau industriel — segmentation`, montant: 800_000 },
+          { type: 'CAPACITE_MULT', facteur: 0.75, moisDuree: 3 },
+          { type: 'ENERGIE_DELTA', delta: -6 },
+        ],
+      },
+    ],
+  },
+
+  // ————— Vie du groupe monde : gouvernance, souveraineté, empire —————
+  {
+    id: 'ief-bercy-examen',
+    titre: `Procédure d'examen — investissements étrangers en France`,
+    expediteur: `Ministère de l'Économie — direction générale du Trésor, bureau du contrôle des investissements`,
+    corps: `Madame, Monsieur, la prise de participation envisagée par un fonds souverain étranger au capital de votre société relève du régime des investissements étrangers en France, vos activités touchant à des intérêts jugés stratégiques. L'opération est suspendue à une autorisation préalable, laquelle peut être assortie de conditions, lesquelles peuvent être nombreuses. Le Trésor vous remercie de votre coopération et rappelle qu'une réalisation sans autorisation expose l'investisseur et la cible, l'ordre des deux étant indifférent.`,
+    tags: { actes: [5] },
+    poids: 2,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Constituer le dossier et accepter les conditions`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Dossier d'autorisation — investissements étrangers en France`, montant: 90_000 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: 2 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Restructurer l'entrée « via une entité européenne de circonstance »`,
+        effets: [{ type: 'SCORE_LEGALITE_DELTA', delta: -11 }],
+      },
+      {
+        libelle: `Renoncer à l'investisseur et chercher ailleurs`,
+        effets: [
+          { type: 'ENERGIE_DELTA', delta: -2 },
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'succession-fondateur-depeche',
+    titre: `DÉPÊCHE — « Après l'empire, l'héritier : la question que le marché se pose »`,
+    expediteur: `Agence Écofil — papier d'analyse, citations « d'un proche du dossier »`,
+    corps: `PARIS (Écofil) — Un papier d'analyse s'interroge sur « l'après » : votre groupe, note l'agence, « repose sur un dirigeant dont l'agenda constitue le principal document stratégique ». Un « proche du dossier », dont chacun cherche l'identité alors qu'elle est évidente, confie que « rien n'est prêt ». Les investisseurs institutionnels demandent un plan de succession écrit ; votre conseil, plus prudent, demande d'abord qui a parlé.`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Publier un plan de succession structuré`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: 0.1 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 4 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Démentir : « le sujet n'est pas d'actualité »`,
+        effets: [
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+      {
+        libelle: `Nommer un directeur général délégué`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Chasse de dirigeants — directeur général délégué`, montant: 100_000 },
+          { type: 'ENERGIE_DELTA', delta: 5 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -3 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'comite-entreprise-europeen',
+    titre: `Demande de constitution — comité d'entreprise européen`,
+    expediteur: `Groupe spécial de négociation — courrier cosigné en quatre langues`,
+    corps: `Les représentants des salariés de vos implantations européennes demandent la constitution d'un comité d'entreprise européen, votre groupe remplissant les conditions d'effectif transnational. Le courrier, cosigné en quatre langues, précise que la version française « fait foi pour l'ironie ». Une négociation d'accord devra s'ouvrir, faute de quoi les prescriptions subsidiaires s'appliqueront d'office — l'expérience montrant qu'un accord négocié coûte toujours moins cher qu'une loi appliquée par dépit.`,
+    tags: { actes: [5], filialesEtrangeresRequises: true },
+    poids: 3,
+    unique: true,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Négocier un accord de constitution ambitieux`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Négociation et fonctionnement — comité d'entreprise européen`, montant: 110_000 },
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: 6 },
+          { type: 'ENERGIE_DELTA', delta: -3 },
+        ],
+      },
+      {
+        libelle: `Laisser courir le délai et subir les prescriptions subsidiaires`,
+        effets: [
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -7 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -4 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'assurance-do-flambee',
+    titre: `Renouvellement de la police « dirigeants et mandataires sociaux »`,
+    expediteur: `Votre courtier d'assurance — projection de prime, graphique ascendant`,
+    corps: `Le renouvellement de votre assurance responsabilité des dirigeants s'annonce « dans un marché durci » : entre l'OPA qui rôde, les enquêtes en cours et « l'exposition médiatique du dirigeant », l'assureur propose une prime sans commune mesure avec la fourchette usuelle des sociétés non cotées (${enMilliersEuros(DO_ANNUEL_MIN)} à ${enMilliersEuros(DO_ANNUEL_MAX)} k€ par an), fourchette dont votre groupe est sorti « par le haut, à tous les sens du terme ». Le courtier rappelle qu'administrer une société cotée sans cette police relève « du sport de combat pratiqué sans protège-dents ».`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: false,
+    negatif: true,
+    choix: [
+      {
+        libelle: `Payer la prime et dormir`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Prime annuelle — assurance dirigeants et mandataires sociaux`, montant: 120_000 },
+          { type: 'ENERGIE_DELTA', delta: 2 },
+        ],
+      },
+      {
+        libelle: `Négocier : franchise doublée, plafond réduit`,
+        effets: [
+          { type: 'DEPENSE', libelle: `Prime réduite — franchise doublée, plafond réduit`, montant: 60_000 },
+          { type: 'ENERGIE_DELTA', delta: -2 },
+        ],
+      },
+      {
+        libelle: `Renoncer à la couverture cette année`,
+        effets: [
+          { type: 'CLIMAT_SOCIAL_DELTA', delta: -4 },
+          { type: 'ENERGIE_DELTA', delta: -5 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'relocalisation-subventionnee',
+    titre: `Proposition ministérielle — relocalisation d'une ligne de production stratégique`,
+    expediteur: `Cabinet du ministre chargé de l'industrie — appel « informel », suivi d'un dossier formel`,
+    corps: `Le cabinet vous propose « une belle histoire » : relocaliser en France une ligne de production aujourd'hui à l'étranger, avec à la clé une subvention France 2030, une visite ministérielle en gilet de sécurité et « un récit industriel dont le pays a besoin ». Le dossier précise que la subvention est conditionnée à des engagements d'emploi « fermes », adjectif dont la portée juridique excède largement le sentiment patriotique.`,
+    tags: { actes: [5] },
+    poids: 2,
+    unique: true,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Relocaliser, subvention et engagements d'emploi compris`,
+        effets: [
+          { type: 'SUBVENTION', libelle: `Subvention France 2030 — relocalisation industrielle`, montant: 1_500_000 },
+          { type: 'COUT_MULT', facteur: 1.02, moisDuree: 24 },
+          { type: 'REPUTATION_DELTA', delta: 0.3 },
+        ],
+      },
+      {
+        libelle: `Décliner : l'équation économique ne ferme pas`,
+        effets: [
+          { type: 'ENERGIE_DELTA', delta: -2 },
+          { type: 'REPUTATION_DELTA', delta: -0.1 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'mega-contrat-souverain',
+    titre: `Câble commercial — appel d'offres souverain « à conditions locales »`,
+    expediteur: `Votre directeur export — compte rendu de mission, paragraphe 7 rédigé au conditionnel`,
+    corps: `Un État client propose au groupe un contrat d'équipement pluriannuel « transformant », dont l'attribution suppose, au paragraphe 7 du compte rendu, « l'accompagnement d'un consultant local incontournable, recommandé par le cabinet du ministre, rémunéré au succès ». Le directeur export précise que « tout le monde le fait », affirmation statistiquement vérifiable dans les registres des bailleurs internationaux, colonne des entreprises exclues.`,
+    tags: { actes: [5] },
+    poids: 3,
+    unique: false,
+    negatif: false,
+    choix: [
+      {
+        libelle: `Concourir sans intermédiaire, prix et technique seuls`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 1.05, moisDuree: 12 },
+          { type: 'ENERGIE_DELTA', delta: -4 },
+        ],
+      },
+      {
+        libelle: `Mandater le « consultant incontournable »`,
+        effets: [
+          { type: 'DEMANDE_MULT', facteur: 1.12, moisDuree: 12 },
+          { type: 'SCORE_LEGALITE_DELTA', delta: -15 },
+        ],
+      },
+      {
+        libelle: `Se retirer de l'appel d'offres`,
+        effets: [{ type: 'REPUTATION_DELTA', delta: 0.1 }],
+      },
+    ],
+  },
+]
+
+/** Pool complet (actes I-V) — les filtres de tags font le tri au tirage. */
+export const EVENTS_TOUS: EvenementDef[] = [
+  ...EVENTS_ACTES_1_2,
+  ...EVENTS_ACTE_3,
+  ...EVENTS_ACTE_4,
+  ...EVENTS_ACTE_5,
+]

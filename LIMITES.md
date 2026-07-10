@@ -929,6 +929,42 @@ Approximations et conventions moteur (R8) :
   et economie.gouv.fr qui refusent les clients non-navigateurs (403 anti-bot) — l'URL de la
   section R613 du CSS provient du rapport fiscal sourcé, les autres sont des racines de codes
   Légifrance stables (CGI, code de commerce) et la page DGCCRF canonique.
+## Événements acte V (P8 amorce — engine/events/ + data/events.ts)
+
+- **Seuil d'acte 5 du tirage** : fallback effectif ≥ 1 000 (`TIRAGE_EVENEMENTS.seuilEffectifActe5`,
+  DESIGN aligné sur le jalon s1000 et le critère d'effectif CSRD de `GROWTH_2026.seuils.csrd`,
+  verrouillé par test) — l'acte V RÉEL (entrée par filiale hors-UE ou IPO) sera dérivé par
+  `sim/acte.ts` au lot d'intégration P6. D'ici là `acteCourant` plafonne à 4 et le pool acte V
+  reste hors tirage dans la boucle mensuelle : les 34 défs sont taggées `actes: [5]`
+  UNIQUEMENT (choix volontaire pour ne pas bruiter les runs acte IV existants, la spec
+  autorisant ⊆ {4, 5}).
+- **Flags « signaux » sans intégrateur** : `OPA_HOSTILE_LANCEE` (l'issue boss — défense,
+  surenchère, perte de contrôle au-delà du seuil de l'offre obligatoire — se joue dans le
+  moteur au lot P6), `PROFIT_WARNING_EXIGE`, `CONTROLE_PILIER2` et `CONTROLE_PRIX_TRANSFERT`
+  posent un booléen d'état + une alerte, AUCUN montant n'est calculé à l'application : le
+  calcul (top-up sur le TEI minimal, réintégrations aux bornes de pleine concurrence)
+  appartient au moteur P6 sur `INTL_2026` (R2).
+- **Seuil de l'offre publique obligatoire (30 %)** : ABSENT des trois fichiers de vérité
+  légale ; les corps d'événements le désignent sans le chiffrer (« seuil réglementaire
+  déclenchant le dépôt obligatoire d'une offre publique », vérifié par test). À ajouter à
+  `growth2026.ts` par le lot P6 — les fichiers de vérité légale sont hors périmètre
+  d'écriture du lot événements (R8).
+- **CHOC_CHANGE / EMBARGO_PAYS** : effets à durée portés par l'état (`chocsChange` /
+  `embargos`, champs optionnels JSON purs — compat sauvegardes), purgés par
+  `purgerEffetsExpires` ; un nouvel effet sur le MÊME pays REMPLACE le précédent (design,
+  pas de cumul), les pays différents coexistent. La sémantique (facteur sur les flux
+  convertis du pays, suspension des flux sous embargo) est consommée par le module
+  international P6 via `facteurChocChange` / `embargoActif` — sans lui, seuls l'état et
+  l'alerte existent.
+- **Filtre filiales étrangères** : tag `filialesEtrangeresRequises`, filtré par le paramètre
+  optionnel `filialesEtrangeres` du tirage — à défaut, dérivé du champ optionnel `pays` de la
+  vue structurelle des filiales (`ExtensionEtatActe4.filiales`). Les états P5 (`FilialeEtat`
+  sans pays) dérivent « false » : ces 10 événements restent hors tirage tant que P6 ne pose
+  pas le pays des filiales.
+- **Montants de design** : dépenses d'événements acte V à l'échelle groupe (60 k€ à 1,2 M€),
+  cohérentes avec le pool acte IV ; le dividende marocain est encaissé NET de la retenue à la
+  source conventionnelle (`COUNTRIES_2026.MA`), calcul effectué dans le fichier data (R1) ;
+  la subvention de relocalisation est bornée par `LEGAL_FR_2026.aidesCreateur.france2030`.
 
 ## Périmètre
 
