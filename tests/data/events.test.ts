@@ -1,10 +1,18 @@
-// Tests de complétude du pool d'événements actes I-IV (comptage, tags, unicité, imposés).
+// Tests de complétude du pool d'événements actes I-V (comptage, tags, unicité, imposés).
 
 import { describe, expect, it } from 'vitest'
-import { EVENTS_ACTES_1_2, EVENTS_ACTE_3, EVENTS_ACTE_4, EVENTS_TOUS, TIRAGE_EVENEMENTS } from '../../src/data/events'
+import {
+  EVENTS_ACTES_1_2,
+  EVENTS_ACTE_3,
+  EVENTS_ACTE_4,
+  EVENTS_ACTE_5,
+  EVENTS_TOUS,
+  TIRAGE_EVENEMENTS,
+} from '../../src/data/events'
 import { ARCHETYPES } from '../../src/data/archetypes'
 import { LEGAL_FR_2026 } from '../../src/data/legalFR2026'
 import { GROWTH_2026 } from '../../src/data/growth2026'
+import { COUNTRIES_2026 } from '../../src/data/countries2026'
 
 const EVENEMENTS_IMPOSES = [
   'ctrl-urssaf',
@@ -211,7 +219,9 @@ describe('EVENTS_ACTE_3 — complétude du pool acte III', () => {
   it('contient au moins 30 événements, et le pool complet en compte au moins 100', () => {
     expect(EVENTS_ACTE_3.length).toBeGreaterThanOrEqual(30)
     expect(EVENTS_TOUS.length).toBeGreaterThanOrEqual(100)
-    expect(EVENTS_TOUS.length).toBe(EVENTS_ACTES_1_2.length + EVENTS_ACTE_3.length + EVENTS_ACTE_4.length)
+    expect(EVENTS_TOUS.length).toBe(
+      EVENTS_ACTES_1_2.length + EVENTS_ACTE_3.length + EVENTS_ACTE_4.length + EVENTS_ACTE_5.length,
+    )
   })
 
   it('a des ids uniques sur le POOL COMPLET (aucune collision actes I-II ↔ acte III)', () => {
@@ -622,5 +632,335 @@ describe('EVENTS_ACTE_4 — complétude du pool acte IV', () => {
   it("le seuil d'acte 4 du tirage est aligné sur le jalon ETI (250) et exporté", () => {
     expect(TIRAGE_EVENEMENTS.seuilEffectifActe4).toBe(250)
     expect(GROWTH_2026.seuils.s250.eti).toBe(true)
+  })
+})
+
+// ————————————————————————————————— Acte V (P8) —————————————————————————————————
+
+const EVENEMENTS_IMPOSES_ACTE_5 = [
+  'opa-hostile-concurrent',
+  'profit-warning-board',
+  'controle-pilier2',
+  'cbam-fin-quotas-gratuits',
+  'enquete-journalistique-internationale',
+  'choc-change-dollar',
+  'controle-prix-transfert',
+  'embargo-export',
+  'greve-filiale-etrangere',
+  'convocation-amf-communication',
+  'delit-initie-cadre',
+  'activiste-spin-off',
+  'fondation-sommee-expliquer',
+  'notation-esg-degradee',
+  'data-center-souverainete',
+  'taxe-gafa-pays-tiers',
+  'rappel-produit-mondial',
+] as const
+
+const CODES_PAYS = Object.keys(COUNTRIES_2026)
+
+function parIdActe5(id: string) {
+  const def = EVENTS_ACTE_5.find((e) => e.id === id)
+  expect(def, `événement « ${id} » absent du pool acte V`).toBeDefined()
+  return def!
+}
+
+describe('EVENTS_ACTE_5 — complétude du pool acte V', () => {
+  it('contient au moins 32 événements, et le pool complet en compte au moins 162', () => {
+    expect(EVENTS_ACTE_5.length).toBeGreaterThanOrEqual(32)
+    expect(EVENTS_TOUS.length).toBeGreaterThanOrEqual(162)
+  })
+
+  it('a des ids uniques sur le POOL COMPLET (aucune collision entre les quatre pools)', () => {
+    const ids = EVENTS_TOUS.map((e) => e.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('contient tous les événements imposés par la spec acte V, par id', () => {
+    for (const id of EVENEMENTS_IMPOSES_ACTE_5) {
+      expect(
+        EVENTS_ACTE_5.some((e) => e.id === id),
+        `événement imposé « ${id} » manquant`,
+      ).toBe(true)
+    }
+  })
+
+  it("cible l'acte 5 (chaque événement l'inclut, aucun ne descend sous l'acte 4)", () => {
+    for (const def of EVENTS_ACTE_5) {
+      expect(def.tags.actes, def.id).toContain(5)
+      for (const acte of def.tags.actes) {
+        expect([4, 5], def.id).toContain(acte)
+      }
+    }
+  })
+
+  it('a un corps réel (≥ 40 caractères), un titre, un expéditeur et un poids > 0 — zéro placeholder', () => {
+    for (const def of EVENTS_ACTE_5) {
+      expect(def.corps.trim().length, def.id).toBeGreaterThanOrEqual(40)
+      expect(def.titre.trim().length, def.id).toBeGreaterThan(0)
+      expect(def.expediteur.trim().length, def.id).toBeGreaterThan(0)
+      expect(def.corps.toLowerCase(), def.id).not.toContain('lorem')
+      expect(def.corps, def.id).not.toContain('TODO')
+      expect(def.poids, def.id).toBeGreaterThan(0)
+    }
+  })
+
+  it('offre 2 à 3 choix réels par événement, chacun avec un libellé et au moins un effet', () => {
+    for (const def of EVENTS_ACTE_5) {
+      expect(def.choix.length, def.id).toBeGreaterThanOrEqual(2)
+      expect(def.choix.length, def.id).toBeLessThanOrEqual(3)
+      for (const choix of def.choix) {
+        expect(choix.libelle.trim().length, def.id).toBeGreaterThan(0)
+        expect(choix.effets.length, `${def.id} : choix « ${choix.libelle} » sans effet`).toBeGreaterThanOrEqual(1)
+      }
+    }
+  })
+
+  it("n'utilise aucune dateExacte (le seul rendez-vous daté du pool complet reste 2026-09)", () => {
+    for (const def of EVENTS_ACTE_5) {
+      expect(def.tags.dateExacte, def.id).toBeUndefined()
+    }
+    const septembre = EVENTS_TOUS.filter((e) => e.tags.dateExacte === '2026-09')
+    expect(septembre.map((e) => e.id)).toEqual(['facturation-electronique'])
+  })
+
+  it('les événements de vie INTERNATIONALE portent le tag filialesEtrangeresRequises', () => {
+    for (const id of [
+      'controle-pilier2',
+      'controle-prix-transfert',
+      'documentation-prix-transfert',
+      'retenue-source-dividendes',
+      'choc-change-dollar',
+      'choc-change-zloty',
+      'embargo-export',
+      'greve-filiale-etrangere',
+      'couverture-change-comite',
+      'comite-entreprise-europeen',
+    ]) {
+      expect(parIdActe5(id).tags.filialesEtrangeresRequises, id).toBe(true)
+    }
+  })
+
+  it('laisse SANS filialesEtrangeresRequises les événements de place et de marché domestique', () => {
+    for (const id of [
+      'opa-hostile-concurrent',
+      'convocation-amf-communication',
+      'profit-warning-board',
+      'activiste-spin-off',
+      'delit-initie-cadre',
+      'enquete-journalistique-internationale',
+      'rappel-produit-mondial',
+      'cbam-fin-quotas-gratuits',
+    ]) {
+      expect(parIdActe5(id).tags.filialesEtrangeresRequises, id).toBeUndefined()
+    }
+  })
+
+  it("opa-hostile-concurrent : chaque choix pose le flag OPA_HOSTILE_LANCEE (l'offre est déposée quoi qu'on fasse)", () => {
+    for (const choix of parIdActe5('opa-hostile-concurrent').choix) {
+      expect(
+        choix.effets.some((e) => e.type === 'OPA_HOSTILE_LANCEE'),
+        `choix « ${choix.libelle} » sans OPA_HOSTILE_LANCEE`,
+      ).toBe(true)
+    }
+  })
+
+  it("opa-hostile-concurrent : le corps désigne le seuil d'offre obligatoire SANS le chiffrer (absent des données — R8)", () => {
+    const def = parIdActe5('opa-hostile-concurrent')
+    expect(def.corps).toContain('seuil')
+    expect(def.corps).not.toContain('30')
+  })
+
+  it('profit-warning-board : chaque choix pose PROFIT_WARNING_EXIGE (le board ne lâche rien)', () => {
+    for (const choix of parIdActe5('profit-warning-board').choix) {
+      expect(
+        choix.effets.some((e) => e.type === 'PROFIT_WARNING_EXIGE'),
+        `choix « ${choix.libelle} » sans PROFIT_WARNING_EXIGE`,
+      ).toBe(true)
+    }
+  })
+
+  it('controle-pilier2 et controle-prix-transfert : chaque choix déclenche le contrôle correspondant', () => {
+    for (const choix of parIdActe5('controle-pilier2').choix) {
+      expect(
+        choix.effets.some((e) => e.type === 'CONTROLE_PILIER2'),
+        `choix « ${choix.libelle} » sans CONTROLE_PILIER2`,
+      ).toBe(true)
+    }
+    for (const choix of parIdActe5('controle-prix-transfert').choix) {
+      expect(
+        choix.effets.some((e) => e.type === 'CONTROLE_PRIX_TRANSFERT'),
+        `choix « ${choix.libelle} » sans CONTROLE_PRIX_TRANSFERT`,
+      ).toBe(true)
+    }
+  })
+
+  it('chocs de change : chaque choix porte un CHOC_CHANGE borné, sur un des 9 pays des données', () => {
+    for (const id of ['choc-change-dollar', 'choc-change-zloty']) {
+      for (const choix of parIdActe5(id).choix) {
+        const choc = choix.effets.find((e) => e.type === 'CHOC_CHANGE')
+        expect(choc, `${id} : choix « ${choix.libelle} » sans CHOC_CHANGE`).toBeDefined()
+        if (choc?.type === 'CHOC_CHANGE') {
+          expect(CODES_PAYS, id).toContain(choc.pays)
+          expect(choc.facteur, id).toBeGreaterThan(0)
+          expect(choc.facteur, id).toBeLessThanOrEqual(2)
+          expect(choc.facteur, id).not.toBe(1)
+          expect(choc.moisDuree, id).toBeGreaterThanOrEqual(1)
+        }
+      }
+    }
+  })
+
+  it("embargo-export : chaque choix pose l'EMBARGO_PAYS (pays valide, durée ≥ 1) et le contournement coûte cher en légalité", () => {
+    const def = parIdActe5('embargo-export')
+    for (const choix of def.choix) {
+      const embargo = choix.effets.find((e) => e.type === 'EMBARGO_PAYS')
+      expect(embargo, `choix « ${choix.libelle} » sans EMBARGO_PAYS`).toBeDefined()
+      if (embargo?.type === 'EMBARGO_PAYS') {
+        expect(CODES_PAYS).toContain(embargo.pays)
+        expect(embargo.moisDuree).toBeGreaterThanOrEqual(1)
+      }
+    }
+    const contournement = def.choix.find((c) =>
+      c.effets.some((e) => e.type === 'SCORE_LEGALITE_DELTA' && e.delta <= -10),
+    )
+    expect(contournement, 'aucun choix de contournement lourdement pénalisé').toBeDefined()
+    expect(contournement!.effets.some((e) => e.type === 'TRESO_DELTA' && e.montant > 0)).toBe(true)
+  })
+
+  it('greve-filiale-etrangere : au moins un choix déclenche une GREVE réelle', () => {
+    expect(
+      parIdActe5('greve-filiale-etrangere').choix.some((c) => c.effets.some((e) => e.type === 'GREVE')),
+    ).toBe(true)
+  })
+
+  it('delit-initie-cadre : au moins un choix vide le poste FINANCE', () => {
+    expect(
+      parIdActe5('delit-initie-cadre').choix.some((c) =>
+        c.effets.some((e) => e.type === 'DEPART_DIRECTEUR' && e.poste === 'FINANCE'),
+      ),
+    ).toBe(true)
+  })
+
+  it("rappel-produit-mondial : chaque choix ampute la demande, et l'attentisme coûte la légalité", () => {
+    const def = parIdActe5('rappel-produit-mondial')
+    for (const choix of def.choix) {
+      const demande = choix.effets.find((e) => e.type === 'DEMANDE_MULT')
+      expect(demande, `choix « ${choix.libelle} » sans DEMANDE_MULT`).toBeDefined()
+      if (demande?.type === 'DEMANDE_MULT') expect(demande.facteur).toBeLessThan(1)
+    }
+    expect(
+      def.choix.some((c) => c.effets.some((e) => e.type === 'SCORE_LEGALITE_DELTA' && e.delta <= -10)),
+    ).toBe(true)
+  })
+
+  it('retenue-source-dividendes : le dividende encaissé est NET de la retenue conventionnelle (COUNTRIES_2026.MA)', () => {
+    const def = parIdActe5('retenue-source-dividendes')
+    const encaissement = def.choix.flatMap((c) => c.effets).find((e) => e.type === 'TRESO_DELTA')
+    expect(encaissement).toBeDefined()
+    if (encaissement?.type === 'TRESO_DELTA') {
+      const retenue = COUNTRIES_2026.MA.retenueSourceDividendesVersFR
+      expect(retenue).toBeGreaterThan(0)
+      // brut reconstitué = net / (1 − retenue) : le net doit correspondre à un brut entier de design
+      const brutReconstitue = encaissement.montant / (1 - retenue)
+      expect(Math.abs(brutReconstitue - Math.round(brutReconstitue))).toBeLessThanOrEqual(1)
+      expect(encaissement.montant).toBeLessThan(brutReconstitue)
+    }
+  })
+
+  it('relocalisation-subventionnee : la subvention respecte les bornes France 2030 de LEGAL_FR_2026', () => {
+    const def = parIdActe5('relocalisation-subventionnee')
+    const { subventionMin, subventionMax } = LEGAL_FR_2026.aidesCreateur.france2030
+    const subventions = def.choix.flatMap((c) => c.effets.filter((e) => e.type === 'SUBVENTION'))
+    expect(subventions.length).toBeGreaterThanOrEqual(1)
+    for (const effet of subventions) {
+      if (effet.type !== 'SUBVENTION') continue
+      expect(effet.montant).toBeGreaterThanOrEqual(subventionMin)
+      expect(effet.montant).toBeLessThanOrEqual(subventionMax)
+    }
+  })
+
+  it('a des effets bien formés, nouveaux types compris (chocs bornés, embargos datés)', () => {
+    for (const def of EVENTS_ACTE_5) {
+      for (const choix of def.choix) {
+        for (const effet of choix.effets) {
+          switch (effet.type) {
+            case 'DEMANDE_MULT':
+            case 'COUT_MULT':
+            case 'CAPACITE_MULT':
+              expect(effet.facteur, def.id).toBeGreaterThan(0)
+              expect(effet.moisDuree, def.id).toBeGreaterThanOrEqual(1)
+              break
+            case 'CLIENT_RETARD':
+              expect(effet.ratioFactures, def.id).toBeGreaterThan(0)
+              expect(effet.ratioFactures, def.id).toBeLessThanOrEqual(1)
+              expect(effet.joursRetard, def.id).toBeGreaterThan(0)
+              break
+            case 'DEPENSE':
+            case 'SUBVENTION':
+              expect(effet.montant, def.id).toBeGreaterThan(0)
+              expect(effet.libelle.trim().length, def.id).toBeGreaterThan(0)
+              break
+            case 'CLIMAT_SOCIAL_DELTA':
+              expect(effet.delta, def.id).not.toBe(0)
+              expect(Math.abs(effet.delta), def.id).toBeLessThanOrEqual(30)
+              break
+            case 'GREVE':
+              expect(effet.joursParMois, def.id).toBeGreaterThanOrEqual(1)
+              expect(effet.joursParMois, def.id).toBeLessThanOrEqual(30)
+              expect(effet.moisDuree, def.id).toBeGreaterThanOrEqual(1)
+              break
+            case 'GAP_ACTIVEE':
+              expect(effet.passifPct, def.id).toBeGreaterThan(0)
+              expect(effet.passifPct, def.id).toBeLessThanOrEqual(1)
+              break
+            case 'GUERRE_DES_PRIX':
+              expect(effet.facteurPrixConcurrents, def.id).toBeGreaterThan(0)
+              expect(effet.facteurPrixConcurrents, def.id).toBeLessThan(1)
+              expect(effet.moisDuree, def.id).toBeGreaterThanOrEqual(1)
+              break
+            case 'CHOC_CHANGE':
+              expect(CODES_PAYS, def.id).toContain(effet.pays)
+              expect(effet.facteur, def.id).toBeGreaterThan(0)
+              expect(effet.facteur, def.id).toBeLessThanOrEqual(2)
+              expect(effet.facteur, def.id).not.toBe(1)
+              expect(effet.moisDuree, def.id).toBeGreaterThanOrEqual(1)
+              break
+            case 'EMBARGO_PAYS':
+              expect(CODES_PAYS, def.id).toContain(effet.pays)
+              expect(effet.moisDuree, def.id).toBeGreaterThanOrEqual(1)
+              break
+            case 'CA_DISSIMULE':
+            case 'COTISATIONS_ELUDEES':
+            case 'TVA_ELUDEE':
+              expect(effet.montant, def.id).toBeGreaterThan(0)
+              break
+            default:
+              break
+          }
+        }
+      }
+    }
+  })
+
+  it('mobilise les six nouveaux effets acte V : OPA, profit warning, Pilier 2, prix de transfert, choc de change, embargo', () => {
+    const types = new Set(
+      EVENTS_ACTE_5.flatMap((def) => def.choix.flatMap((c) => c.effets.map((e) => e.type))),
+    )
+    for (const attendu of [
+      'OPA_HOSTILE_LANCEE',
+      'PROFIT_WARNING_EXIGE',
+      'CONTROLE_PILIER2',
+      'CONTROLE_PRIX_TRANSFERT',
+      'CHOC_CHANGE',
+      'EMBARGO_PAYS',
+    ] as const) {
+      expect(types.has(attendu), `aucun événement n'utilise ${attendu}`).toBe(true)
+    }
+  })
+
+  it("le seuil d'acte 5 du tirage est aligné sur le critère d'effectif CSRD / jalon s1000, et exporté", () => {
+    expect(TIRAGE_EVENEMENTS.seuilEffectifActe5).toBe(GROWTH_2026.seuils.csrd.employes)
+    expect(TIRAGE_EVENEMENTS.seuilEffectifActe5).toBe(1000)
   })
 })
