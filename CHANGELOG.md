@@ -1,5 +1,15 @@
 # CHANGELOG — KBIS : EMPIRE
 
+## [0.7.0] — 2026-07-10 — Merges parallèles : modules acte V, couche IA, dialogues, codex, événements acte V
+
+- Moteur acte V (goldens T19-T22) : Pilier 2, change/forward, CBAM, prix de transfert,
+  retenues à la source, IPO — fonctions pures, +78 tests.
+- Couche IA complète hors UI : 6 providers (WebLLM code-split), orchestrateur à bascule,
+  11 personas Zod, contrat R2 — +117 tests sans réseau.
+- Contenu : 352 répliques de fallback (11 personas), 24 fiches codex sourcées (61 refs
+  légales résolues), 34 événements acte V (pool 164) + flags signaux P6.
+- Suite : 1254 tests verts, 93 fichiers ; 4 portes vertes après chaque merge.
+
 ## [0.6.0] — 2026-07-10 — P5bis : « Guichet réel » (DÉCLARER n'est pas PAYER)
 
 - **Parapheur déclaratif** (règle R-P, docs/GUICHET-REEL.md) : chaque obligation arrive en

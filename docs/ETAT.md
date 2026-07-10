@@ -771,7 +771,35 @@ Dernière mise à jour : 2026-07-10 — P0 à P5bis terminés, portes vertes (QA
   (données, moteur, UI) couvrent le hors-périmètre §10 de la spec et le seul `// APPROX`
   du module (`guichet.ts` — CA de référence CFE arrêté à la génération) y est documenté.
 
-## Prochaine étape : P6
+### Merges des lots worktree parallèles — 2026-07-10
+
+Cinq lots développés en worktrees isolés pendant P5bis, mergés séquentiellement sur main
+(portes re-passées après chaque merge, suite finale 1254/0, typecheck/audit-legal/build verts) :
+
+- **P6 modules moteur acte V (fiscal-groupe)** : `engine/intl/{pillar2,fx,cbam,transferPricing,
+  withholding}.ts` + `engine/finance/ipo.ts` — goldens **T19-T22 TELS QUELS** (+78 tests, 5
+  propriétés fast-check) ; données retenues à la source par pays + exclusion de substance
+  Pilier 2 (APPROX) dans countries2026, décote/conditions IPO dans growth2026. Renvoyé à
+  l'intégration : tirage du contrôle PT, cours mensuels seedés, IIR/UTPR/QDMTT, coût de cotation.
+- **P7 dialogues (auteur-events)** : `src/data/dialogues.ts` — 352 répliques (11 personas ×
+  8 contextes), placeholders en liste fermée, zéro chiffre en dur (R2 testé par regex), +13 tests.
+- **P7 couche IA (lead-dev)** : `src/ai/` — 6 providers (WebLLM Ministral-3B en import dynamique
+  vérifié hors bundle principal, Groq/Gemini/OpenRouter :free/Ollama, rules seedé R6),
+  orchestrateur (timeout 15 s, retry → fallback, T° ≤ 0,7), 11 personas Zod stricts, contrat R2
+  `actions.ts` (clamps dans les bornes moteur ; expert-comptable/DAF sans champ numérique),
+  +117 tests sans réseau. Reste à l'intégration UI : clés localStorage, jauge, branchement cockpit.
+- **P8 amorce codex (auteur-events)** : `src/data/codex.ts` — 24 fiches « Permis d'entreprendre »
+  (7 ids GUICHET-REEL §6), 61 refs `{ref:}` résolues contre les 3 fichiers de vérité (testé),
+  13 quiz, sources officielles vérifiées en ligne, +19 tests. Reste : UI codex + « Le saviez-vous ? ».
+- **P8 amorce événements acte V (auteur-events)** : 34 événements (pool 164), 12 imposés (OPA
+  hostile, profit warning, Pilier 2, CBAM, AMF…), 4 flags signaux P6 + chocs de change/embargos
+  par pays avec purge, tag `filialesEtrangeresRequises`, +38 tests. Seuil OPA 30 % volontairement
+  non chiffré (R8) — à ajouter aux données au lot P6.
+
+Conflits de merge résolus : LIMITES.md (unions), eventEngine.ts (deux paramètres optionnels
+du tirage — `multPoidsParId` P5bis + `filialesEtrangeres` acte V, conservés tous deux).
+
+## Prochaine étape : P6 (intégration)
 
 Reste noté au passage de P5 : anomalie d'équilibrage `marketplace-services` (P9), politique
 d'embauche du bot headless, worker Comlink + `/simulate` actes III-IV (P6/P9), décision de
