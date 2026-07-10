@@ -22,6 +22,9 @@ jobs:
       - run: npm run audit-legal
       - run: npm test
       - run: npx vite build
+      # dist autonome : zéro URL Google Fonts, manifest + SW présents, WebLLM hors precache,
+      # budget chunk d'entrée < 400 kB gzip.
+      - run: npm run verifier-dist
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
