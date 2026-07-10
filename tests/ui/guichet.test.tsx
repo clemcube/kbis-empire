@@ -370,8 +370,10 @@ describe('FinDeRun — relevé des obligations', () => {
       .closest('tr') as HTMLElement
     expect(within(ligneDSN).getByText('REDRESSÉ')).toBeInTheDocument()
 
-    // Renvois codex réservés (P8) : « fiche à venir » sur chaque ligne.
-    expect(screen.getAllByText(/fiche à venir/)).toHaveLength(3)
+    // Renvois codex branchés (P7) : chaque ligne renvoie à sa fiche « Permis d'entreprendre ».
+    expect(
+      screen.getAllByRole('button', { name: /Codex « Permis d'entreprendre » — consulter la fiche/ }),
+    ).toHaveLength(3)
   })
 })
 

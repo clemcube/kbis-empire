@@ -6,6 +6,7 @@
 import { create } from 'zustand'
 import { wrap } from 'comlink'
 import type { Remote } from 'comlink'
+import { createRng } from '../engine/rng'
 import { creerPartie } from '../engine/sim/init'
 import { resoudreTour } from '../engine/sim/turnResolver'
 import type {
@@ -15,6 +16,20 @@ import type {
   ResultatTour,
 } from '../engine/sim/state'
 import type { TurnWorkerApi } from '../workers/turnWorker'
+import { OrchestrateurIA } from '../ai/orchestrator'
+import type { EtatIA } from '../ai/orchestrator'
+import {
+  chargerReglagesIA,
+  construireProvidersDepuisReglages,
+  ordreDepuisReglages,
+} from '../ai/reglages'
+import { jouerTour, ouvrirSession } from '../ai/negociation'
+import type {
+  ContexteNegociation,
+  ReponseJoueurNegociation,
+  SessionNegociation,
+} from '../ai/negociation'
+import { narrerNoteEC } from '../ai/narration'
 import {
   charger as chargerSlot,
   deserialiser,
@@ -68,6 +83,30 @@ function sansClesConsommees(
 /** Marqueurs d'identifiants d'événements de contrôle (ctrl-urssaf, ctrl-fiscal, controle-hygiene…). */
 const MARQUEURS_CONTROLE = ['ctrl', 'controle'] as const
 
+// ————— P7 — orchestrateur IA des sessions (négociations, narration) —————
+// L'orchestrateur n'est PAS sérialisable (classe, providers) : il vit ICI, au niveau module,
+// jamais dans l'état Zustand ni dans une sauvegarde. Il est reconstruit par graine (fork R6) :
+// les clés API viennent de localStorage via chargerReglagesIA (règle R4 — jamais dans une
+// partie) ; sans réglages, aucun candidat ⇒ fallback « rules », zéro réseau (contrainte tests).
+let orchestrateurCourant: { graine: number; orchestrateur: OrchestrateurIA } | null = null
+
+function orchestrateurPourGraine(graine: number): OrchestrateurIA {
+  if (orchestrateurCourant?.graine !== graine) {
+    const reglages = chargerReglagesIA()
+    orchestrateurCourant = {
+      graine,
+      orchestrateur: new OrchestrateurIA({
+        seed: graine,
+        providers: construireProvidersDepuisReglages(reglages),
+        ordre: ordreDepuisReglages(reglages),
+      }),
+    }
+  }
+  return orchestrateurCourant.orchestrateur
+}
+
+const ETAT_IA_DEFAUT: EtatIA = { providerActif: 'rules', enFallback: false }
+
 export interface GameStore {
   etat: EtatPartie | null
   ecran: Ecran
@@ -86,12 +125,28 @@ export interface GameStore {
    *  état d'attente et finDuMois ignore toute ré-entrance tant que le tour n'est pas résolu.
    *  Toujours false sur le fallback synchrone (jsdom, headless). */
   clotureEnCours: boolean
+  /** P7 — session de négociation IA en cours (sérialisable, seedée R6) — null hors session.
+   *  Son issue (décision clampée) est à empiler au parapheur par l'UI. */
+  negociation: SessionNegociation | null
+  /** P7 — négociations ouvertes depuis le début de la partie (ordinal des forks R6). */
+  nbNegociationsOuvertes: number
+  /** P7 — jauge « IA active / fallback » : état du dernier orchestrateur sollicité. */
+  ia: EtatIA
+  /** P7 — mise en voix de la note EC du dernier rapport par le persona expert-comptable
+   *  (couche de PRÉSENTATION : jamais dans l'état de partie ni les sauvegardes, R6). */
+  noteECNarrative: string | null
   allerA(ecran: Ecran): void
   nouvellePartie(config: Parameters<typeof creerPartie>[0]): void
   finDuMois(decisions: DecisionsMensuelles): Promise<void>
   repondreEvenement(evenementId: string, indexChoix: number): void
   /** Signe (ou corrige) un pli du parapheur — le montant sera clampé [0, préRempli] par le moteur. */
   signerDeclaration(declarationId: string, montant: number): void
+  /** P7 — ouvre une session de négociation et joue l'échange d'ouverture du persona. */
+  ouvrirNegociation(contexte: ContexteNegociation): Promise<void>
+  /** P7 — un tour de négociation : réponse du joueur → réplique du persona (clampée). */
+  repondreNegociation(reponse?: ReponseJoueurNegociation): Promise<void>
+  /** P7 — referme la session (l'issue déjà signée au parapheur n'est pas affectée). */
+  fermerNegociation(): void
   sauvegarder(slot: SlotId): Promise<void>
   charger(slot: SlotId): Promise<void>
   rafraichirSlots(): Promise<void>
@@ -126,6 +181,10 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   reponsesEnAttente: {},
   signaturesEnAttente: {},
   clotureEnCours: false,
+  negociation: null,
+  nbNegociationsOuvertes: 0,
+  ia: ETAT_IA_DEFAUT,
+  noteECNarrative: null,
 
   allerA(ecran) {
     set({ ecran })
@@ -139,6 +198,10 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       tamponEnCours: 'DÉPOSÉ',
       reponsesEnAttente: {},
       signaturesEnAttente: {},
+      negociation: null,
+      nbNegociationsOuvertes: 0,
+      ia: ETAT_IA_DEFAUT,
+      noteECNarrative: null,
     })
   },
 
@@ -196,8 +259,28 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       tamponEnCours,
       reponsesEnAttente: sansClesConsommees(state.reponsesEnAttente, reponsesConsommees),
       signaturesEnAttente: sansClesConsommees(state.signaturesEnAttente, signaturesConsommees),
+      // P7 — une session de négociation ne survit pas à la clôture (nouveau mois, nouvelles
+      // bornes) ; la narration du mois précédent tombe avec elle.
+      negociation: null,
+      noteECNarrative: null,
       ...(partieTerminee(suivant) ? { ecran: 'FIN' as const } : {}),
     }))
+    // P7 — expert-comptable NARRATIF : si le moteur a produit une note EC (DECOUVERTE, mandat
+    // EC, DAF), le persona la met en voix — provider selon réglages, rules par défaut (seedé
+    // R6, fork nommé par mois). Couche de présentation : jamais dans l'état ni les saves.
+    if (rapport.guichet?.noteEC != null) {
+      try {
+        const orchestrateur = orchestrateurPourGraine(
+          createRng(suivant.meta.seed).fork(`note-ec:m${rapport.mois}`).seed,
+        )
+        const narration = await narrerNoteEC(orchestrateur, suivant, rapport)
+        if (get().etat === suivant) {
+          set({ noteECNarrative: narration, ia: orchestrateur.etat() })
+        }
+      } catch (erreur: unknown) {
+        console.warn('Narration de la note EC indisponible — la note du moteur suffit.', erreur)
+      }
+    }
     // Autosave : jamais bloquant pour la partie — un échec est logué, pas propagé.
     await sauvegarderSlot('autosave', suivant).catch((erreur: unknown) => {
       console.warn('Sauvegarde automatique impossible — la partie continue sans filet.', erreur)
@@ -214,6 +297,34 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     set((state) => ({
       signaturesEnAttente: { ...state.signaturesEnAttente, [declarationId]: montant },
     }))
+  },
+
+  async ouvrirNegociation(contexte) {
+    const { etat, nbNegociationsOuvertes } = get()
+    if (etat === null) {
+      throw new Error('Aucune partie en cours : personne avec qui négocier.')
+    }
+    const ordinal = nbNegociationsOuvertes + 1
+    const session = ouvrirSession(etat, contexte, ordinal)
+    const orchestrateur = orchestrateurPourGraine(session.seedFork)
+    const jouee = await jouerTour(session, etat, orchestrateur)
+    // La partie a changé pendant l'attente (accueil, chargement…) : session orpheline.
+    if (get().etat !== etat) return
+    set({ negociation: jouee, nbNegociationsOuvertes: ordinal, ia: orchestrateur.etat() })
+  },
+
+  async repondreNegociation(reponse) {
+    const { negociation, etat } = get()
+    if (negociation === null || etat === null || negociation.terminee) return
+    const orchestrateur = orchestrateurPourGraine(negociation.seedFork)
+    const jouee = await jouerTour(negociation, etat, orchestrateur, reponse)
+    // Session remplacée/fermée ou partie changée pendant l'attente : réponse orpheline.
+    if (get().negociation !== negociation || get().etat !== etat) return
+    set({ negociation: jouee, ia: orchestrateur.etat() })
+  },
+
+  fermerNegociation() {
+    set({ negociation: null })
   },
 
   async sauvegarder(slot) {
@@ -236,6 +347,10 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       tamponEnCours: null,
       reponsesEnAttente: {},
       signaturesEnAttente: {},
+      negociation: null,
+      nbNegociationsOuvertes: 0,
+      ia: ETAT_IA_DEFAUT,
+      noteECNarrative: null,
     })
   },
 
@@ -266,6 +381,10 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       tamponEnCours: null,
       reponsesEnAttente: {},
       signaturesEnAttente: {},
+      negociation: null,
+      nbNegociationsOuvertes: 0,
+      ia: ETAT_IA_DEFAUT,
+      noteECNarrative: null,
     })
   },
 
@@ -277,6 +396,10 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       tamponEnCours: null,
       reponsesEnAttente: {},
       signaturesEnAttente: {},
+      negociation: null,
+      nbNegociationsOuvertes: 0,
+      ia: ETAT_IA_DEFAUT,
+      noteECNarrative: null,
     })
   },
 }))

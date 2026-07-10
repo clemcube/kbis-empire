@@ -8,8 +8,9 @@ import type { Pret } from '../sim/state'
 
 const MOIS_PAR_AN = 12
 // APPROX — ratio prudentiel de DESIGN (pas une règle légale) : les banques du jeu refusent
-// tout prêt supérieur à 1,5 × le CA annualisé de l'entreprise.
-const RATIO_MAX_PRET_SUR_CA = 1.5
+// tout prêt supérieur à 1,5 × le CA annualisé de l'entreprise. Exporté : bornesPret
+// (engine/nego/bornes) partage la MÊME mécanique d'octroi (un seul point de vérité).
+export const RATIO_MAX_PRET_SUR_CA = 1.5
 
 /** Mensualité d'une annuité constante ; taux 0 → amortissement linéaire montant/durée. */
 export function mensualiteAnnuiteConstante(

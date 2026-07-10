@@ -1,5 +1,37 @@
 # CHANGELOG — KBIS : EMPIRE
 
+## [0.9.0] — 2026-07-10 — P7 : couche IA branchée dans le jeu (négociations, réglages, pédagogie)
+
+- **Bornes moteur** des 4 négociations manquantes (`engine/nego/bornes.ts`) : prêt (mécanique
+  d'octroi partagée avec loans.ts, fourchette de taux légale modulée par le score de
+  légalité), fournisseur (remise saturante par volume, délai plafonné LME), grand compte
+  (remise décroissante avec la réputation, pénalités légales rappelées), interview (±0,5
+  étoile bornée à l'échelle) — NAO et term sheet existaient déjà.
+- **Sessions de négociation** dans le store : `ouvrirNegociation`/`repondreNegociation` —
+  6 échanges max, session sérialisable et seedée (fork R6 nommé par négociation), issue =
+  décision mensuelle standard CLAMPÉE (prêt avec taux négocié, NAO, levée, accord
+  fournisseur → COUT_MULT 12 mois, contrat grand compte → DEMANDE_MULT 12 mois, interview →
+  réputation bornée) — re-clampée par le turnResolver (R2).
+- **Réglages IA** : provider choisi + clés API dans localStorage uniquement (jamais dans les
+  sauvegardes — testé par grep) ; rules par défaut, zéro réseau ; jauge { providerActif,
+  enFallback } au store.
+- **« Le saviez-vous ? »** : les 40 déclencheurs consommés par le turnResolver —
+  `rapport.saviezVous` (id de carte), mémoire persistée, une carte max/mois, jamais deux fois
+  la même.
+- **Expert-comptable narratif** : la note EC du moteur mise en voix par le persona (montants
+  moteur injectés dans les placeholders de dialogues.ts) — couche de présentation, jamais
+  persistée.
+- **UI** : salle de négociation (modale courrier interactif, 4 points d'entrée « Négocier »,
+  formulaire borné par les bornes moteur figées de la session, signature au parapheur de
+  direction), jauge IA, modale réglages IA (clés en password, localStorage seul,
+  préchargement WebLLM opt-in), carte « Le saviez-vous ? » en bannette, codex « Permis
+  d'entreprendre » jouable (24 fiches, quiz, montants résolus depuis les fichiers de vérité).
+- **QA finale** : `tests/integration/p7.test.ts` — NAO négociée de bout en bout via le store
+  (réseau coupé pour tout le fichier, fallback rules, issue clampée dans `naoEnCours.bornes`,
+  clôture appliquée, déterminisme octet à octet), « saviez-vous » première TVA jamais deux
+  fois, clé API jamais dans une save sérialisée (R4). Couverture moteur 97,4 %.
+- 1442 tests verts (106 fichiers) ; bench R9 : médiane 1,27 ms/tour.
+
 ## [0.8.1] — 2026-07-10 — Contenu 206 événements + « Le saviez-vous ? » + confort visuel
 
 - Pool d'événements 164 → 206 (+42 actes I-IV : vie déclarative écho Guichet réel,

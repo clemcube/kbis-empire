@@ -9,8 +9,10 @@ import type { Ecran } from './store/gameStore'
 import { Accueil } from './ui/ecrans/Accueil'
 import { AssistantCreation } from './ui/creation/AssistantCreation'
 import { Cockpit } from './ui/cockpit/Cockpit'
+import { Codex } from './ui/ecrans/Codex'
 import { FinDeRun } from './ui/ecrans/FinDeRun'
 import { GestionSauvegardes } from './ui/ecrans/GestionSauvegardes'
+import { ReglagesIA } from './ui/ecrans/ReglagesIA'
 import { Tampon } from './ui/composants/Tampon'
 
 /** Durée d'affichage du tampon superposé (frappe 400 ms + temps de lecture). */
@@ -39,6 +41,8 @@ function EcranAccueil() {
   const slots = useGameStore((s) => s.chargementSlots)
   const rafraichirSlots = useGameStore((s) => s.rafraichirSlots)
   const [registreOuvert, setRegistreOuvert] = useState(false)
+  const [reglagesOuverts, setReglagesOuverts] = useState(false)
+  const [codexOuvert, setCodexOuvert] = useState(false)
 
   useEffect(() => {
     void rafraichirSlots()
@@ -50,8 +54,12 @@ function EcranAccueil() {
         onNouvellePartie={() => allerA('CREATION')}
         onCharger={() => setRegistreOuvert(true)}
         slots={slots}
+        onReglagesIA={() => setReglagesOuverts(true)}
+        onOuvrirCodex={() => setCodexOuvert(true)}
       />
       {registreOuvert && <GestionSauvegardes onFermer={() => setRegistreOuvert(false)} />}
+      {reglagesOuverts && <ReglagesIA onFermer={() => setReglagesOuverts(false)} />}
+      {codexOuvert && <Codex onFermer={() => setCodexOuvert(false)} />}
     </>
   )
 }

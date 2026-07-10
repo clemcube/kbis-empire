@@ -1154,6 +1154,83 @@ du moteur sont RECOPIÉES côté présentation (le moteur reste seul juge à la 
   partagés font des pics) ; le test de fumée `tests/scripts/bench.test.ts` ne borne aucune
   durée, il vérifie le montage et met le script sous `tsc --noEmit`.
 
+## Couche IA branchée : bornes de négociation, sessions, saviez-vous, EC narratif (P7 — engine/nego, engine/sim/saviezVous, src/ai/{negociation,reglages,narration}, gameStore)
+
+- **bornesPret** partage la mécanique d'octroi d'`evaluerDemandePret` : CA annualisé = dernier
+  mois encaissé × 12 (APPROX du turnResolver), apport = trésorerie positive ; fourchette de
+  taux LÉGALE (`aidesCreateur.pretBancaire`) dont le plancher remonte linéairement quand le
+  score de légalité baisse (DESIGN) ; fenêtre de durée 12-84 mois (DESIGN).
+- **bornesFournisseur** : volume d'achats mensuel ≈ CA encaissé × (1 − marge brute) (APPROX,
+  même modèle de coûts que le turnResolver) ; remise en courbe saturante 2 → 10 % (DESIGN,
+  mi-course à 50 k€/mois) ; délai plafonné au maximum légal LME (donnée).
+- **accordFournisseur (décision)** : la remise clampée devient un `COUT_MULT` de 12 mois
+  (DESIGN, renégociable — un seul accord actif, remplacement) ; le délai de paiement négocié
+  est contractuel mais SANS effet de trésorerie — les achats du jeu se décaissent comptant.
+- **contratGrandCompte (décision)** : volume = `DEMANDE_MULT` 12 mois, bonus 15 % (DESIGN)
+  rogné par la remise consentie — la remise par client n'est pas modélisée (prix affiché
+  constant), le délai imposé n'affecte pas le BFR (délais de paiement figés par segment).
+  Refusé sans segment B2B.
+- **bornesInterview** : ±0,5 étoile par interview (DESIGN), resserrées aux bords de l'échelle
+  0-5 ; le delta vient de la TONALITÉ de l'article (projection actions.ts), jamais d'un
+  chiffre libre de l'IA, et le turnResolver re-clampe.
+- **Sessions de négociation** : bornes FIGÉES à l'ouverture (si l'état bouge dans le mois, le
+  re-clamp moteur à l'application fait foi) ; 6 échanges maximum, ouverture comprise ; la
+  session ne survit pas à la clôture du mois (bornes périmées) ; l'orchestrateur (classe) vit
+  au niveau module du store — seule la session (JSON pur) est dans l'état Zustand.
+- **« Le saviez-vous ? »** : détection « la mécanique est active ce mois-ci » + mémoire
+  persistée (`saviezVousVus`) — sur une sauvegarde antérieure reprise en cours de route, les
+  cartes des actes déjà traversés s'égrènent UNE par mois (rattrapage pédagogique assumé).
+  `PREMIER_EXPORT_UE` est indétectable tant que la mécanique OSS/export n'est pas branchée
+  dans la boucle mensuelle (condition constante false — R8). `PREMIERS_DIVIDENDES` se détecte
+  sur les dividendes REMONTÉS de filiales (seul flux de dividendes de la boucle actuelle).
+  Le texte legacy `rapport.leSaviezVous` (moteur, chiffres légaux) et l'id de carte
+  `rapport.saviezVous` coexistent — l'UI choisit son rendu.
+- **Expert-comptable narratif** : couche de PRÉSENTATION portée par le store
+  (`noteECNarrative`) — jamais dans l'état de partie ni les sauvegardes (un provider LLM
+  n'est pas déterministe, R6) ; placeholders remplis avec des valeurs du rapport moteur
+  (total décaissé, part de marché, mois calendaire) formatées à l'affichage.
+- **Réglages IA** : localStorage uniquement (`kbis:ia:reglages`) ; WebLLM et Ollama sont
+  candidats sur OPT-IN explicite seulement (pas de téléchargement de 2 Go ni de sonde
+  localhost subis) ; sans réglages, aucun candidat ⇒ « rules », zéro réseau (les tests en
+  dépendent).
+- **Bundle** : la couche IA statique (zod, 11 personas, orchestrateur, provider rules) ajoute
+  ≈ 0,2 Mo au chunk principal (1,0 → 1,2 Mo) ; `@mlc-ai/web-llm` reste un chunk PARESSEUX de
+  5,7 Mo jamais chargé sans opt-in, `dialogues.ts` un chunk paresseux de 53 ko — le
+  code-split global reste au programme P8.
+- **Périmètre du test « COUCHE IA BRANCHÉE »** (`tests/integration/p7.test.ts`) : matelas de
+  trésorerie de test (30 M€), climat social 55 et régime TVA réel normal patchés VIA L'ÉTAT,
+  fetch global et localStorage remplacés par des stubs de test — on prouve la mécanique P7
+  (bornes, clamp, parapheur, R4/R6, zéro réseau), pas l'équilibrage économique (P9).
+
+## UI couche IA & pédagogie (P7 — src/ui : SalleNegociation, JaugeIA, ReglagesIA, Codex, CarteSaviezVous)
+
+- **Papier à en-tête de la salle de négociation** : les libellés d'expéditeur/service des 6
+  personas sont des constantes de PRÉSENTATION dupliquées dans `SalleNegociation.tsx` — les
+  noms de `dialogues.ts` ne sont pas importés pour préserver son chunk paresseux (53 ko).
+- **Champs de réponse clampés à l'affichage** dans les bornes de la session (figées à
+  l'ouverture) — clamp de confort : actions.ts clampe la sortie du persona et le turnResolver
+  re-clampe la décision (R2), le clamp UI n'est jamais la protection.
+- **Ticket de la term sheet figé dans la salle** : changer le montant changerait le stade
+  (`stadePourMontant`) alors que les bornes de la session sont figées à l'ouverture — seule la
+  pré-money s'ajuste ; pour changer de ticket, rouvrir une négociation.
+- **Plis de presse ouvrant une interview** : liste de DESIGN de 4 ids d'événements
+  (`EVENEMENTS_INTERVIEW`, Bannette) — l'interview s'ajoute à la réponse au pli, elle ne la
+  remplace pas ; une nouvelle ouverture remplace la session en cours (une salle à la fois).
+- **Réglages IA appliqués à la prochaine conversation** : l'orchestrateur du store est caché
+  par graine de fork (une par session/mois) — une clé saisie en cours de session ne prend
+  effet qu'à la session suivante (le libellé « applicables à la prochaine conversation » le
+  dit au joueur).
+- **Test de disponibilité des providers à clé** = `isAvailable()` du provider (présence de
+  clé pour Groq/Gemini/OpenRouter, WebGPU pour WebLLM, sonde locale pour Ollama) — aucune
+  requête d'inférence n'est envoyée ; le préchargement WebLLM (bouton dédié, opt-in) déclenche
+  le vrai téléchargement via un « ping » d'une complétion minimale.
+- **Focus des modales** : `role="dialog"`, `aria-modal`, Échap et autoFocus sur la fermeture —
+  même convention que les modales existantes (pas de piège de focus complet, backlog DA P8).
+- **Quiz du codex** : score de session en état local (jamais persisté), une réponse par fiche
+  et par ouverture du panneau — c'est un exercice, pas un examen.
+- **Jauge IA** : reflète le DERNIER orchestrateur sollicité (état du store) — au repos elle
+  affiche « hors-ligne (règles) » même si une clé est configurée mais jamais utilisée.
+
 ## Périmètre
 
 - Année légale figée : 2026 (pas d'évolution des barèmes en cours de partie, sauf trajectoires

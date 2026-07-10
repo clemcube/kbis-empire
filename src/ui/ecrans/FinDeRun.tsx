@@ -5,6 +5,7 @@
 // légale n'est calculée ici (règle R2).
 
 import { useState } from 'react'
+import type { CodexId } from '../../data/codex'
 import { calculerScoreV1 } from '../../engine/sim/score'
 import type {
   CauseGameOver,
@@ -16,6 +17,7 @@ import { useGameStore } from '../../store/gameStore'
 import { Bouton } from '../composants/Bouton'
 import { Carte } from '../composants/Carte'
 import { MontantEuro } from '../composants/MontantEuro'
+import { Codex } from './Codex'
 
 const CAUSES_DETAILLEES: Record<CauseGameOver, { motif: string; detail: string }> = {
   LIQUIDATION_JUDICIAIRE: {
@@ -61,12 +63,12 @@ function caFactureCumule(etat: EtatPartie): number {
 }
 
 // ————— Relevé des obligations (Guichet réel §6) — le vrai bulletin, promis par PEDAGOGIE.md —————
-// Libellés d'affichage + ids codex « Permis d'entreprendre » RÉSERVÉS (P8) : tant que le codex
-// n'est pas livré, chaque ligne affiche « fiche à venir ». Ordre de présentation stable.
+// Libellés d'affichage + ids codex « Permis d'entreprendre » : chaque ligne renvoie à la
+// fiche pédagogique correspondante (P7 — le codex est livré). Ordre de présentation stable.
 const OBLIGATIONS_RELEVE: readonly {
   type: Exclude<TypeDeclaration, 'PIEGE'>
   libelle: string
-  codex: string
+  codex: CodexId
 }[] = [
   { type: 'URSSAF_MICRO', libelle: 'Déclaration de CA — micro-entreprise', codex: 'codex/urssaf-micro' },
   { type: 'CA3', libelle: 'CA3 — TVA au réel normal', codex: 'codex/ca3' },
@@ -93,7 +95,13 @@ function TamponVerdict({ releve }: { releve: ReleveObligation }) {
   )
 }
 
-function ReleveObligations({ etat }: { etat: EtatPartie }) {
+function ReleveObligations({
+  etat,
+  onOuvrirCodex,
+}: {
+  etat: EtatPartie
+  onOuvrirCodex: (ficheId: CodexId) => void
+}) {
   const releve = etat.guichet?.releve
   if (releve === undefined) return null
   const lignes = OBLIGATIONS_RELEVE.flatMap((obligation) => {
@@ -128,9 +136,14 @@ function ReleveObligations({ etat }: { etat: EtatPartie }) {
                 <tr key={ligne.type} className="border-b border-dashed border-trait last:border-b-0">
                   <th scope="row" className="p-2 text-left font-semibold">
                     {ligne.libelle}
-                    <span data-codex={ligne.codex} className="block text-xs font-normal opacity-70">
-                      Codex « Permis d'entreprendre » — fiche à venir
-                    </span>
+                    <button
+                      type="button"
+                      data-codex={ligne.codex}
+                      onClick={() => onOuvrirCodex(ligne.codex)}
+                      className="libelle-cerfa block text-xs font-normal underline underline-offset-2 opacity-70 hover:opacity-100"
+                    >
+                      Codex « Permis d'entreprendre » — consulter la fiche
+                    </button>
                   </th>
                   <td className="chiffres p-2 text-right">{ligne.compteurs.dues}</td>
                   <td className="chiffres p-2 text-right">{ligne.compteurs.aLHeure}</td>
@@ -159,6 +172,7 @@ export function FinDeRun() {
   const allerA = useGameStore((s) => s.allerA)
   const quitterVersAccueil = useGameStore((s) => s.quitterVersAccueil)
   const [seedCopiee, setSeedCopiee] = useState(false)
+  const [codexOuvert, setCodexOuvert] = useState<CodexId | null>(null)
 
   if (etat === null) {
     return (
@@ -284,7 +298,11 @@ export function FinDeRun() {
         </dl>
       </Carte>
 
-      <ReleveObligations etat={etat} />
+      <ReleveObligations etat={etat} onOuvrirCodex={setCodexOuvert} />
+
+      {codexOuvert !== null && (
+        <Codex onFermer={() => setCodexOuvert(null)} ficheInitiale={codexOuvert} />
+      )}
 
       <div className="flex flex-col gap-3">
         <Bouton variante="primaire" onClick={() => allerA('CREATION')} className="w-full">

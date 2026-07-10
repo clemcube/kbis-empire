@@ -33,6 +33,8 @@ export interface BandeauKPIProps {
   /** Renseigné uniquement en acte ≥ 3 — les KPI de direction restent invisibles avant. */
   direction?: KpiDirection | null
   onOuvrirSauvegardes: () => void
+  /** P7 — ouvre le codex « Permis d'entreprendre » (fiches pédagogiques hors jeu). */
+  onOuvrirCodex?: () => void
 }
 
 export function BandeauKPI({
@@ -47,6 +49,7 @@ export function BandeauKPI({
   scoreLegalite,
   direction = null,
   onOuvrirSauvegardes,
+  onOuvrirCodex,
 }: BandeauKPIProps) {
   return (
     <header className="sticky top-0 z-30 border-b-2 border-trait bg-fond/95 backdrop-blur">
@@ -55,13 +58,24 @@ export function BandeauKPI({
           <h1 className="font-display text-lg font-bold tracking-tight sm:text-xl">
             {libelleMoisJeu(moisCalendaire, annee, moisDeJeu)}
           </h1>
-          <button
-            type="button"
-            onClick={onOuvrirSauvegardes}
-            className="libelle-cerfa shrink-0 border-2 border-texte bg-carte px-2.5 py-1 text-xs font-semibold hover:bg-texte/10"
-          >
-            Registre des sauvegardes
-          </button>
+          <div className="flex shrink-0 flex-wrap justify-end gap-2">
+            {onOuvrirCodex !== undefined && (
+              <button
+                type="button"
+                onClick={onOuvrirCodex}
+                className="libelle-cerfa border-2 border-texte bg-carte px-2.5 py-1 text-xs font-semibold hover:bg-texte/10"
+              >
+                Permis d'entreprendre
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOuvrirSauvegardes}
+              className="libelle-cerfa border-2 border-texte bg-carte px-2.5 py-1 text-xs font-semibold hover:bg-texte/10"
+            >
+              Registre des sauvegardes
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-end gap-x-6 gap-y-2">

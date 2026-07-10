@@ -16,6 +16,10 @@ export interface AccueilProps {
   onNouvellePartie: () => void
   onCharger: () => void
   slots: SlotAccueil[]
+  /** P7 — ouvre la modale des réglages de l'IA (provider, clés — localStorage uniquement). */
+  onReglagesIA?: () => void
+  /** P7 — ouvre le codex « Permis d'entreprendre » (fiches pédagogiques, quiz). */
+  onOuvrirCodex?: () => void
 }
 
 const NOMS_SLOTS: Record<string, string> = {
@@ -29,7 +33,13 @@ function nomDuSlot(slot: string): string {
   return NOMS_SLOTS[slot] ?? `Dossier « ${slot} »`
 }
 
-export function Accueil({ onNouvellePartie, onCharger, slots }: AccueilProps) {
+export function Accueil({
+  onNouvellePartie,
+  onCharger,
+  slots,
+  onReglagesIA,
+  onOuvrirCodex,
+}: AccueilProps) {
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-8 bg-fond px-4 py-10 text-texte">
       <header className="text-center">
@@ -53,6 +63,28 @@ export function Accueil({ onNouvellePartie, onCharger, slots }: AccueilProps) {
         <Bouton variante="secondaire" onClick={onCharger} className="w-full">
           Charger une partie
         </Bouton>
+        {(onOuvrirCodex !== undefined || onReglagesIA !== undefined) && (
+          <div className="flex flex-wrap justify-center gap-x-4 gap-y-1">
+            {onOuvrirCodex !== undefined && (
+              <button
+                type="button"
+                onClick={onOuvrirCodex}
+                className="libelle-cerfa text-sm underline underline-offset-2 opacity-80 hover:opacity-100"
+              >
+                Permis d'entreprendre (codex)
+              </button>
+            )}
+            {onReglagesIA !== undefined && (
+              <button
+                type="button"
+                onClick={onReglagesIA}
+                className="libelle-cerfa text-sm underline underline-offset-2 opacity-80 hover:opacity-100"
+              >
+                Réglages de l'IA
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <Carte numero="CADRE 2" libelle="Dossiers enregistrés">

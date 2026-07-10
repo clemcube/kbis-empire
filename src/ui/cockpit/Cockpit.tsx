@@ -15,7 +15,9 @@
 // recalcule rien (R1/R2).
 
 import { useState } from 'react'
+import type { ContexteNegociation, IssueNegociation } from '../../ai/negociation'
 import { ARCHETYPES } from '../../data/archetypes'
+import type { CodexId } from '../../data/codex'
 import { COUNTRIES_2026 } from '../../data/countries2026'
 import { capTableInitiale } from '../../engine/finance/equity'
 import { calculerBFR, projectionTreso } from '../../engine/finance/bfr'
@@ -25,6 +27,7 @@ import type { Politiques } from '../../engine/org/policies'
 import { acteCourant, effectifTotal, filialeEtrangerePresente } from '../../engine/sim/acte'
 import type { DecisionsMensuelles, EtatPartie } from '../../engine/sim/state'
 import { useGameStore } from '../../store/gameStore'
+import { Codex } from '../ecrans/Codex'
 import { GestionSauvegardes } from '../ecrans/GestionSauvegardes'
 import { BandeauKPI } from './BandeauKPI'
 import { Bannette } from './Bannette'
@@ -49,8 +52,10 @@ import { PipelineMA } from './PipelineMA'
 import { PolitiquesDelegation } from './PolitiquesDelegation'
 import { RapportDuMois } from './RapportDuMois'
 import { ReglementationMondiale } from './ReglementationMondiale'
+import { SalleNegociation } from './SalleNegociation'
 import { FORMAT_EURO, pourcentage } from './formats'
 import { Carte } from '../composants/Carte'
+import { JaugeIA } from '../composants/JaugeIA'
 
 const NB_MOIS_PROJECTION = 3
 /** Défauts d'affichage du formulaire d'embauche si l'archétype est introuvable (design UI). */
@@ -64,9 +69,14 @@ const MARKETING_PCT_DEFAUT = 0.05
 
 type Onglet = 'GUICHET' | 'DIRECTION' | 'GROUPE' | 'MONDE'
 
-/** Le parapheur de direction : les décisions d'actes III-V en attente de la clôture du mois. */
+/** Le parapheur de direction : les décisions d'actes III-V en attente de la clôture du mois,
+ *  plus les issues des salles de négociation (P7 — déjà clampées, le moteur re-clampe). */
 type DecisionsDirection = Pick<
   DecisionsMensuelles,
+  | 'demandePret'
+  | 'accordFournisseur'
+  | 'contratGrandCompte'
+  | 'reponseInterview'
   | 'embaucheDirecteur'
   | 'politiques'
   | 'delegationActive'
@@ -107,6 +117,33 @@ function lignesParapheur(direction: DecisionsDirection, etat: EtatPartie): strin
   const nomCible = (id: string): string => etat.ciblesMA?.find((c) => c.id === id)?.nom ?? id
 
   const lignes: string[] = []
+  if (direction.demandePret !== undefined) {
+    lignes.push(
+      `Prêt négocié — ${FORMAT_EURO.format(direction.demandePret.montant)} sur ` +
+        `${direction.demandePret.dureeMois} mois` +
+        (direction.demandePret.tauxAnnuel !== undefined
+          ? ` à ${pourcentage(direction.demandePret.tauxAnnuel)}`
+          : ''),
+    )
+  }
+  if (direction.accordFournisseur !== undefined) {
+    lignes.push(
+      `Accord fournisseur — remise ${pourcentage(direction.accordFournisseur.remisePct)}, ` +
+        `règlement à ${direction.accordFournisseur.delaiPaiementJours} jours`,
+    )
+  }
+  if (direction.contratGrandCompte !== undefined) {
+    lignes.push(
+      `Contrat grand compte — remise ${pourcentage(direction.contratGrandCompte.remiseExigeePct)}, ` +
+        `paiement à ${direction.contratGrandCompte.delaiPaiementJours} jours`,
+    )
+  }
+  if (direction.reponseInterview !== undefined) {
+    const delta = direction.reponseInterview.deltaReputation
+    lignes.push(
+      `Interview accordée — réputation ${delta > 0 ? '+' : ''}${delta.toLocaleString('fr-FR')} étoile`,
+    )
+  }
   if (direction.embaucheDirecteur !== undefined) {
     lignes.push(`Recrutement — ${LIBELLES_POSTES[direction.embaucheDirecteur.poste]}`)
   }
@@ -214,11 +251,16 @@ export function Cockpit() {
   const repondreEvenement = useGameStore((s) => s.repondreEvenement)
   const signerDeclaration = useGameStore((s) => s.signerDeclaration)
   const quitterVersAccueil = useGameStore((s) => s.quitterVersAccueil)
+  const negociation = useGameStore((s) => s.negociation)
+  const ouvrirNegociation = useGameStore((s) => s.ouvrirNegociation)
+  const ia = useGameStore((s) => s.ia)
   const [registreOuvert, setRegistreOuvert] = useState(false)
   const [onglet, setOnglet] = useState<Onglet>('GUICHET')
   const [direction, setDirection] = useState<DecisionsDirection>({})
   /** Décisions retenues par le garde-fou de clôture (REALISTE) en attente de confirmation. */
   const [clotureRetenue, setClotureRetenue] = useState<DecisionsMensuelles | null>(null)
+  /** Codex « Permis d'entreprendre » : null = fermé, sinon la fiche à ouvrir (null = liste). */
+  const [codex, setCodex] = useState<{ fiche: CodexId | null } | null>(null)
 
   if (etat === null) {
     return (
@@ -287,6 +329,19 @@ export function Cockpit() {
     setDirection({})
   }
 
+  /** Ouvre une salle de négociation (session IA du store) — un refus du moteur (NAO absente,
+   *  ticket d'IPO…) est logué, jamais fatal : le guichet classique reste ouvert. */
+  function negocier(contexte: ContexteNegociation): void {
+    ouvrirNegociation(contexte).catch((erreur: unknown) => {
+      console.warn('Négociation refusée à l’ouverture.', erreur)
+    })
+  }
+
+  /** L'issue clampée d'une négociation part au parapheur de direction. */
+  function signerIssueNegociee(issue: IssueNegociation): void {
+    setDirection((d) => ({ ...d, ...issue }))
+  }
+
   const classeOnglet = (actif: boolean): string =>
     `libelle-cerfa border-2 px-4 py-2 text-sm font-semibold ${
       actif
@@ -350,6 +405,7 @@ export function Cockpit() {
             : null
         }
         onOuvrirSauvegardes={() => setRegistreOuvert(true)}
+        onOuvrirCodex={() => setCodex({ fiche: null })}
       />
 
       <main className="mx-auto grid w-full max-w-6xl grid-cols-1 items-start gap-4 px-4 py-4 lg:grid-cols-3">
@@ -429,6 +485,11 @@ export function Cockpit() {
                 reponses={reponsesEnAttente}
                 onRepondre={repondreEvenement}
                 noteEC={dernierRapport?.guichet?.noteEC ?? null}
+                saviezVousId={dernierRapport?.saviezVous ?? null}
+                onOuvrirCodex={(ficheId) => setCodex({ fiche: ficheId })}
+                onNegocierInterview={(_evenementId, sujet) =>
+                  negocier({ type: 'INTERVIEW', sujet })
+                }
               />
               <ParapheurDeclaratif
                 etat={etat}
@@ -480,6 +541,7 @@ export function Cockpit() {
                   onRetirer={() =>
                     setDirection(({ propositionNAO: _retire, ...reste }) => reste)
                   }
+                  onNegocier={(proposition) => negocier({ type: 'NAO', proposition })}
                 />
               )}
               <CapTableVue
@@ -491,6 +553,9 @@ export function Cockpit() {
                 onLever={(demande) => setDirection((d) => ({ ...d, leveeDeFonds: demande }))}
                 onAnnulerLevee={() =>
                   setDirection(({ leveeDeFonds: _retire, ...reste }) => reste)
+                }
+                onNegocier={({ montant, preMoney }) =>
+                  negocier({ type: 'TERM_SHEET', demande: { montant, preMoney } })
                 }
               />
               {etat.groupe === undefined && (
@@ -621,15 +686,17 @@ export function Cockpit() {
             brutEmbaucheDefaut={archetype?.brutMensuelEmbaucheDefaut ?? BRUT_EMBAUCHE_SECOURS}
             moisSuivant={etat.meta.mois + 1}
             declarationsEnAttente={declarationsNonSignees.length}
+            onNegocierPret={(demande) => negocier({ type: 'PRET', demande })}
             onFinDuMois={cloturer}
           />
         </div>
       </main>
 
-      <footer className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 pb-6 text-xs opacity-70">
+      <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 pb-6 text-xs opacity-70">
         <span>
           {etat.entreprise.nom} — dossier n° {etat.meta.seed}
         </span>
+        <JaugeIA providerActif={ia.providerActif} enFallback={ia.enFallback} />
         <button
           type="button"
           onClick={quitterVersAccueil}
@@ -639,6 +706,8 @@ export function Cockpit() {
         </button>
       </footer>
 
+      {negociation !== null && <SalleNegociation onSignerIssue={signerIssueNegociee} />}
+      {codex !== null && <Codex onFermer={() => setCodex(null)} ficheInitiale={codex.fiche} />}
       {registreOuvert && <GestionSauvegardes onFermer={() => setRegistreOuvert(false)} />}
       {clotureRetenue !== null && (
         <GardeFouCloture

@@ -20,6 +20,9 @@ export interface PanneauDecisionsProps {
   moisSuivant: number
   /** P5bis — plis du parapheur déclaratif encore non signés (badge sur le bouton FIN DU MOIS). */
   declarationsEnAttente?: number
+  /** P7 — ouvre la salle de négociation avec le banquier (prêt BANCAIRE uniquement) ;
+   *  l'issue négociée part au parapheur de direction et PRIME sur le formulaire ci-dessous. */
+  onNegocierPret?: (demande: { montant: number; dureeMois: number }) => void
   onFinDuMois: (decisions: DecisionsMensuelles) => Promise<void> | void
 }
 
@@ -47,6 +50,7 @@ export function PanneauDecisions({
   brutEmbaucheDefaut,
   moisSuivant,
   declarationsEnAttente = 0,
+  onNegocierPret,
   onFinDuMois,
 }: PanneauDecisionsProps) {
   const [prixTexte, setPrixTexte] = useState(String(prixVenteCourant))
@@ -269,6 +273,19 @@ export function PanneauDecisions({
             onChange={(e) => setPretDureeTexte(e.target.value)}
             className={CHAMP}
           />
+          {onNegocierPret !== undefined && pretType === 'BANCAIRE' && (
+            <button
+              type="button"
+              onClick={() => {
+                const montant = nombrePositifOu(pretMontantTexte, 0)
+                const dureeMois = nombrePositifOu(pretDureeTexte, 0)
+                if (montant > 0 && dureeMois > 0) onNegocierPret({ montant, dureeMois })
+              }}
+              className="libelle-cerfa self-start border-2 border-texte bg-carte px-2.5 py-1.5 text-sm font-semibold hover:bg-texte/10"
+            >
+              Négocier avec le banquier
+            </button>
+          )}
         </div>
       </fieldset>
 

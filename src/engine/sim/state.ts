@@ -435,6 +435,10 @@ export interface RapportMensuel {
    * taxés d'office, et note mensuelle de l'expert-comptable (DECOUVERTE, mandat EC ou DAF —
    * rendue en bannette par l'UI SANS transiter par le pool d'événements, R6). */
   guichet?: { signees: string[]; manquantes: string[]; taxeesOffice: string[]; noteEC: string | null }
+  /** P7 — id de la carte « Le saviez-vous ? » (src/data/saviezVous.ts) déclenchée par la
+   * PREMIÈRE occurrence d'une mécanique ce mois-ci — une carte max par mois, jamais deux fois
+   * la même (mémoire dans EtatPartie.saviezVousVus). Distinct du texte legacy leSaviezVous. */
+  saviezVous?: string
 }
 
 export interface EtatPartie {
@@ -526,6 +530,10 @@ export interface EtatPartie {
   /** Crédits d'impôt conventionnels de l'année (retenues à la source sur dividendes remontés,
    * plafonnés au butoir) — imputés sur l'IS de la mère à la bascule d'année, sans report. */
   creditsImpotConventionnels?: number
+  // ————— Pédagogie (P7) — champ OPTIONNEL : les sauvegardes antérieures restent chargeables telles quelles —————
+  /** Ids des cartes « Le saviez-vous ? » déjà montrées (jamais deux fois la même — persisté
+   * avec la partie). Tableau JSON pur, jamais un Set (sérialisation, R6). */
+  saviezVousVus?: string[]
 }
 
 export interface DecisionsMensuelles {
@@ -539,11 +547,25 @@ export interface DecisionsMensuelles {
     anneeContratApprenti?: 1 | 2 | 3
   }[]
   licenciements?: string[]
-  demandePret?: { type: 'BANCAIRE' | 'HONNEUR'; montant: number; dureeMois: number }
+  /** P7 — tauxAnnuel : taux négocié avec le banquier (session IA), clampé par le MOTEUR dans
+   * la fourchette légale LEGAL_FR_2026.aidesCreateur.pretBancaire ; absent = milieu de
+   * fourchette (comportement historique). Ignoré pour un prêt d'honneur (taux légal 0). */
+  demandePret?: { type: 'BANCAIRE' | 'HONNEUR'; montant: number; dureeMois: number; tauxAnnuel?: number }
   relancerClients?: boolean
   investissementStock?: number
   /** evenementId → index du choix retenu (défaut : 0). */
   reponsesEvenements?: Record<string, number>
+  // ————— Négociations IA (P7) — issues de session, RE-clampées par le moteur (R2) —————
+  /** Accord fournisseur négocié : remise sur les achats (COUT_MULT 12 mois) — clampé dans
+   * bornesFournisseur. Le délai de règlement accordé est contractuel mais sans effet de
+   * trésorerie modélisé (les achats du jeu se décaissent comptant — LIMITES.md). */
+  accordFournisseur?: { remisePct: number; delaiPaiementJours: number }
+  /** Contrat cadre grand compte : volume supplémentaire (DEMANDE_MULT 12 mois) rogné par la
+   * remise consentie — clampé dans bornesClientGC. Refusé sans segment B2B. */
+  contratGrandCompte?: { remiseExigeePct: number; delaiPaiementJours: number }
+  /** Issue d'une interview de crise : delta de réputation DÉRIVÉ de la tonalité de l'article
+   * (actions.ts) — re-clampé par le moteur dans bornesInterview (réputation reste dans [0, 5]). */
+  reponseInterview?: { deltaReputation: number }
   // ————— Acte III (P4) —————
   /** Levée de fonds : montant recherché et valo pré-money proposée (clampée dans la term sheet). */
   leveeDeFonds?: { montant: number; preMoney: number }

@@ -1,6 +1,6 @@
 # ÉTAT DU PROJET — KBIS : EMPIRE
 
-Dernière mise à jour : 2026-07-10 — P0 à P6 terminés : acte V JOUABLE prouvé via le store (18 clôtures, 2 bascules d'année, OPA défense ET échec, sauvegarde P5bis migrée) ; bench R9 médiane 1,43 ms/tour. `/simulate` actes III-V reporté à P9. Portes vertes (1354 tests).
+Dernière mise à jour : 2026-07-10 — P0 à P6 terminés + P7 COMPLET (couche IA branchée + UI) : salle de négociation (courrier interactif, 4 points d'entrée), jauge IA, réglages IA (modale accueil), carte « Le saviez-vous ? » en bannette, codex « Permis d'entreprendre » jouable (24 fiches, quiz) accessible accueil/cockpit/FinDeRun. Portes vertes + QA finale (1442 tests).
 
 ## Phases
 
@@ -11,7 +11,8 @@ Dernière mise à jour : 2026-07-10 — P0 à P6 terminés : acte V JOUABLE prou
 - [x] **P4** Acte III (seuils sociaux, participation, NAO, délégation, CAC, export UE)
 - [x] **P5** Acte IV (holding, intégration fiscale, M&A, LBO, consolidation)
 - [x] **P6** Acte V (9 pays, prix de transfert, change, Pilier 2, CBAM, IPO, worker) — `/simulate` actes III-V reporté à P9
-- [ ] P7 Couche IA (providers + 11 personas + garde-fous Zod)
+- [x] **P7** Couche IA (providers + 11 personas + garde-fous Zod + sessions + UI : salle de
+  négociation, jauge, réglages, saviez-vous, codex)
 - [ ] P8 Contenu (200+ événements, codex, achievements, tutoriel) + DA + PWA
 - [ ] P9 Équilibrage (/simulate 100), Lighthouse ≥ 90, déploiement
 
@@ -1031,7 +1032,164 @@ du tirage — `multPoidsParId` P5bis + `filialesEtrangeres` acte V, conservés t
   acte V » (matelas de trésorerie de test, filiale FR de convention, exercices forcés VIA
   L'ÉTAT, réputation reposée avant le chevalier blanc).
 
-## Prochaine étape : P7 (couche IA — intégration UI : clés localStorage, jauge, cockpit)
+### P7 — couche IA branchée dans le jeu : bornes, sessions, réglages, saviez-vous, EC narratif (lead-dev) — 2026-07-10
+
+- **Bornes moteur des 4 négociations manquantes** (`src/engine/nego/bornes.ts`, pur R5, R2 —
+  types structurellement identiques aux contrats des personas src/ai, dépendance à sens
+  unique ai → engine) : `bornesPret` (même mécanique qu'`evaluerDemandePret` — ratio
+  prudentiel exporté de loans.ts + contrainte d'apport légale ; fourchette de taux LÉGALE
+  dont le plancher remonte avec un score de légalité dégradé ; durée 12-84 mois design ;
+  guichet fermé si prêt bancaire en cours), `bornesFournisseur` (remise saturante 2-10 %
+  selon volume, délai plafonné LME — donnée), `bornesClientGC` (remise décroissante avec la
+  réputation, délai au plafond légal, volume 20 % du segment B2B, pénalités de retard légales
+  rappelées), `bornesInterview` (±0,5 étoile, resserrée aux bords de l'échelle 0-5). Chaque
+  fonction a son adaptateur `…DepuisEtat` aux conventions du turnResolver.
+- **4 décisions whitelistées re-clampées par le turnResolver** (R2 — le clamp d'actions.ts est
+  une politesse, celui du moteur fait foi) : `demandePret.tauxAnnuel` (négocié, clampé dans la
+  fourchette légale, absent = milieu historique — aucun run existant touché),
+  `accordFournisseur` (COUT_MULT 12 mois, remplacement — jamais d'empilement),
+  `contratGrandCompte` (DEMANDE_MULT 12 mois, bonus 15 % rogné par la remise, refusé sans
+  segment B2B), `reponseInterview` (réputation bornée [0, 5]).
+- **Sessions de négociation** (`src/ai/negociation.ts` + store) : `ouvrirNegociation(contexte)`
+  / `repondreNegociation` / `fermerNegociation` — session 100 % JSON (sérialisable), seedée
+  R6 (fork nommé `nego:<type>:m<mois>:n<ordinal>` de la graine de partie), 6 échanges max
+  (ouverture comprise), bornes figées à l'ouverture, issue = `Partial<DecisionsMensuelles>`
+  clampée (demandePret, propositionNAO, leveeDeFonds, accordFournisseur, contratGrandCompte,
+  reponseInterview) prête pour le parapheur ; la clôture du mois referme la session.
+  6 types : PRET (banquier), NAO (delegue-syndical — bornes de `naoEnCours`, refus net sans
+  NAO ouverte), TERM_SHEET (vc — stade privé via `stadePourMontant`, IPO renvoyée à
+  `entrerEnBourse`), FOURNISSEUR, GRAND_COMPTE, INTERVIEW (journaliste, delta dérivé de la
+  tonalité).
+- **Réglages IA** (`src/ai/reglages.ts`) : provider choisi + clés API dans localStorage
+  UNIQUEMENT (`kbis:ia:reglages`, R4) — jamais dans l'état ni les saves (testé par
+  sérialisation + grep) ; WebLLM/Ollama candidats sur opt-in explicite ; sans réglages ⇒
+  « rules », zéro réseau (défaut des tests). Jauge `ia: { providerActif, enFallback }`
+  exposée par le store, orchestrateur au niveau module (jamais dans l'état Zustand).
+- **« Le saviez-vous ? » consommé** (`src/engine/sim/saviezVous.ts`, choix documenté : détection
+  DANS le turnResolver, dérivée de l'état avant/après + rapport, zéro RNG) : les 40
+  déclencheurs data couverts (39 détectables, `PREMIER_EXPORT_UE` en attente du branchement
+  OSS — LIMITES) ; `rapport.saviezVous?: string` (id de carte) + mémoire persistée
+  `etat.saviezVousVus` ; une carte max/mois, jamais deux fois la même, compat sauvegardes
+  sans le champ. Libellés partagés (`LIBELLE_HONORAIRES_CAC`, `ID_EFFET_GREVE_NAO`) déplacés
+  dans le module de détection (le turnResolver les importe — un seul point de vérité).
+- **Expert-comptable narratif** (`src/ai/narration.ts` + store) : quand le rapport porte une
+  note EC moteur (DECOUVERTE, mandat, DAF), le persona la met en voix — schéma sans champ
+  numérique (R2), montants MOTEUR injectés dans les placeholders fermés de dialogues.ts,
+  formatés à l'affichage ; `noteECNarrative` = couche de présentation du store, jamais
+  persistée (R6).
+- **Tests : 1418 verts (+44)** — bornes (12 : mécanique d'octroi partagée, fourchette légale,
+  plancher par score, LME depuis la donnée, monotonie volume, échelle réputation), décisions
+  re-clampées (8 : remise 0,99 → borne, remplacement d'effet, DEMANDE_MULT exact, réputation
+  aux deux bords, taux d'usure → plafond légal, milieu historique), saviez-vous (7 : première
+  TVA, pénalité déclarative en suivant, unicité 12 mois, persistance par sauvegarde,
+  déterminisme octet à octet, compat sans champ, coexistence avec leSaviezVous), sessions
+  store (8 : déterminisme R6 2 runs, issue jouable à finDuMois taux compris, 6 échanges épuisés,
+  clamp d'un provider MENTEUR hors bornes, NAO clampée + refus sans NAO, term sheet dans la
+  fourchette, jauge rules, session JSON round-trip), réglages (4 : round-trip storage injecté,
+  défauts sur contenu malformé, candidats par clé, opt-in webllm/ollama, ordre, AUCUNE clé
+  dans état/export/session — grep), narration (5 : placeholders, gate null, déterminisme,
+  DECOUVERTE via store, REALISTE silencieux). Goldens T1-T22 intouchés, zéro test existant
+  modifié.
+- **Portes** : `npm test` 1418/1418 ✓, typecheck ✓, audit-legal ✓, build ✓, bench R9
+  **médiane 1,31 ms/tour** (p95 2,39 ms — la détection saviez-vous coûte ~0) ✓. Bundle
+  principal 1,0 → 1,2 Mo (zod + personas + orchestrateur) ; `@mlc-ai/web-llm` reste un chunk
+  paresseux (5,7 Mo, opt-in), dialogues paresseux (53 ko) — code-split global en P8.
+- **LIMITES.md** : section « Couche IA branchée (P7) » (conventions des bornes, accords sans
+  effet de trésorerie, rattrapage des cartes sur vieilles saves, export UE indétectable,
+  narration non persistée, opt-in providers, poids du bundle).
+
+### P7 — UI couche IA & pédagogie (da-ui) — 2026-07-10
+
+- **`SalleNegociation.tsx`** (nouveau, cockpit) : modale courrier interactif branchée sur la
+  session du store (`negociation`, `repondreNegociation`, `fermerNegociation`) — papier à
+  en-tête du persona (libellés de présentation locaux, `dialogues.ts` reste paresseux), fil
+  des échanges (bulles JOUEUR/PERSONA), compteur d'échanges restants, formulaire de réponse
+  BORNÉ par les bornes moteur figées de la session (prêt : montant/durée + fourchette de taux
+  affichée ; NAO : augmentation/prime ; term sheet : pré-money seule, ticket figé —
+  documenté ; fournisseur : remise/délai ; interview et grand compte : texte libre), issue
+  tamponnée « ACCORDÉ » / « SUR LA TABLE » (`ligneIssue` exporté) et bouton « Signer au
+  parapheur » → l'issue (déjà clampée, re-clampée par le moteur, R2) rejoint le parapheur de
+  direction du Cockpit. `role="dialog"`, `aria-modal`, Échap, autoFocus, jauge IA en pied.
+- **4 points d'entrée « Négocier »** : `PanneauDecisions` (« Négocier avec le banquier »,
+  prêt BANCAIRE, montant/durée du formulaire en ouverture), `DialogueNAO` (« Négocier avec le
+  délégué », curseurs courants en ouverture), `CapTableVue`/ModaleLevee (« Négocier avec le
+  fonds », stades privés — masqué sur un ticket d'IPO), `Bannette` (« Accorder une interview
+  (négocier) » sur 4 plis de presse — liste de design, sujet = objet du pli). Ouverture via
+  `ouvrirNegociation` du store, refus moteur logués jamais fatals ; `DecisionsDirection`
+  étendu (`demandePret`, `accordFournisseur`, `contratGrandCompte`, `reponseInterview`) avec
+  lignes de parapheur dédiées.
+- **`JaugeIA.tsx`** (composant pur) : « IA : WebLLM (IA locale) / Groq / … / hors-ligne
+  (règles) » + « le conseiller est en congé, l'administration répond par formulaire » quand
+  rules/fallback — au pied du cockpit et de la salle, jamais bloquant.
+- **`ReglagesIA.tsx`** (modale, accueil) : radio des 6 providers (rules par défaut), clés API
+  en champ password avec avertissement « stockées sur votre appareil uniquement » —
+  localStorage seul via `sauverReglagesIA` (R4) —, URL Ollama, « Tester la disponibilité »
+  (`isAvailable()` du provider choisi), préchargement WebLLM OPT-IN avec barre de progression
+  `role="progressbar"` branchée sur le callback `onProgression` du provider.
+- **Pédagogie** : `CarteSaviezVous.tsx` rendue en bannette quand `rapport.saviezVous` est posé
+  (style surligneur distinct des courriers, texte data sans chiffre — R2) avec renvoi vers la
+  fiche codex liée ; `Codex.tsx` « Permis d'entreprendre » (modale accueil ET cockpit — bouton
+  au BandeauKPI — ET FinDeRun) : 24 fiches groupées par acte, corps rendu par
+  `rendreTexteCodex` (les `{ref:}` deviennent les VRAIS montants des fichiers de vérité, R1),
+  sources officielles en liens, quiz jouable (feedback immédiat REÇU/AJOURNÉ, explication,
+  score de session non persisté) ; liens du relevé des obligations de FinDeRun branchés sur
+  les fiches (fini « fiche à venir » — l'assertion du test guichet mise à jour en conséquence).
+- **Tests : 1433 verts (+15, `tests/ui/p7.test.tsx`)** — prêt de bout en bout (salle ouverte
+  depuis le panneau, réplique du persona, issue tamponnée ACCORDÉ, signature → parapheur,
+  FIN DU MOIS → prêt réel au taux dans la fourchette LÉGALE), déterminisme R6 à travers l'UI
+  (2 montages même seed ⇒ mêmes répliques/issue), NAO (issue clampée dans `naoEnCours.bornes`,
+  parapheur), levée (session TERM_SHEET, pré-money dans la fourchette figée), interview
+  (delta borné par `bornesInterviewDepuisEtat`, parapheur), jauge (défaut + après négociation,
+  rules), réglages (password + localStorage, clé JAMAIS dans l'état/export — grep, test rules
+  disponible, barre absente sans téléchargement, bouton préchargement WebLLM), saviez-vous
+  (carte rendue avec le texte data, renvoi → fiche CA3 avec taux TVA résolu, zéro `{ref:`),
+  codex (liste par actes, 24 fiches, montants résolus, quiz AJOURNÉ/REÇU + verrouillage +
+  score 1/2, lien FinDeRun → fiche). Typecheck, audit-legal, build verts ; goldens T1-T22
+  intouchés ; chunks web-llm (6,0 Mo) et dialogues (54 ko) toujours paresseux, bundle
+  principal 1,30 Mo.
+- **LIMITES.md** : section « UI couche IA & pédagogie (P7) » (en-têtes dupliqués, clamps
+  d'affichage, ticket figé, liste des plis d'interview, réglages à effet différé, test de
+  disponibilité sans inférence, focus des modales, quiz non persisté, jauge au repos).
+
+### P7 + DA — QA finale — 2026-07-10
+
+- **Suite complète : 1442 verts / 0 rouge** (106 fichiers) ; typecheck, audit-legal, build et
+  bench verts (5 portes — bench R9 : médiane 1,27 ms/tour, p95 2,42 ms, max 3,22 ms). Aucun
+  bug moteur détecté sur les livraisons P7 — zéro correctif `src/engine` ; goldens T1-T22
+  intouchés, zéro test existant modifié.
+- **Critère de sortie « COUCHE IA BRANCHÉE » vérifié** : nouveau
+  `tests/integration/p7.test.ts` (+9 tests), piloté UNIQUEMENT via `useGameStore.getState()`,
+  RÉSEAU COUPÉ pour tout le fichier (fetch global remplacé par un stub qui jette — la suite
+  passe intégralement sans une seule sortie réseau) — (a) partie REALISTE montée à l'acte III
+  (60 ETP, climat 55) : NAO ouverte par le MOTEUR à la première clôture, négociation COMPLÈTE
+  avec le délégué syndical en fallback rules (jauge « rules » sans fallback, zéro fetch),
+  demande extravagante (50 %, 50 000 €) → issue clampée EXACTEMENT aux bornes hautes de
+  `naoEnCours.bornes`, signée au parapheur (fusion dans les décisions de finDuMois) → la
+  clôture APPLIQUE (accord franc, pools augmentés ×(1+augmentationMax) à l'epsilon, prime
+  primeMax × 60 ETP décaissée, naoAnneeFaite posée, zéro grève), réconciliation tréso exacte
+  et chaînée ; (b) déterminisme R6 : deux runs du scénario complet identiques OCTET À OCTET
+  (session, issue, rapports, état final) ; (c) « Le saviez-vous ? » à travers le store : la
+  première CA3 pose `sv/premiere-tva` au rapport du tour 1, jamais deux fois sur 12 mois,
+  mémoire `saviezVousVus` = séquence exacte ; (d) réglages IA (R4) : clé Groq dans un
+  localStorage factice + réseau coupé → Groq tenté puis bascule rules (enFallback true), la
+  partie continue — et la clé n'apparaît NI dans `exporterJSON()`, NI dans la session
+  sérialisée, NI dans le store entier (elle ne vit que dans le stockage local).
+- **Couverture moteur : 97,43 % lignes / 100 % fonctions / 92,7 % branches** (`src/engine/`,
+  mesure @vitest/coverage-v8 à la volée, non ajoutée aux deps) — seuil ≥ 90 % tenu ; les
+  nouveaux modules P7 `nego/bornes.ts` et `sim/saviezVous.ts` sont à 100 % de lignes.
+- **R6/hygiène re-vérifiés** : zéro `Math.random`/`Date.now` dans `src/engine`, `src/data`,
+  `src/ai` et `src/workers` (hors commentaires d'interdiction) ; `localStorage` JAMAIS lu
+  dans `src/engine` (grep — les réglages IA vivent dans src/ai/reglages, injectables) ; zéro
+  TODO/FIXME/placeholder dans `src/` et `scripts/` ; audit-legal vert. Accessibilité des
+  modales P7 : `SalleNegociation`, `ReglagesIA` et `Codex` portent `role="dialog"` +
+  `aria-modal` — assertions présentes dans `tests/ui/p7.test.tsx`.
+- **Lot DA parallèle : aucun delta livré** (résumé nul) — rien à vérifier au-delà des passes
+  déjà consignées ([0.8.1]).
+- **LIMITES.md** : périmètre du test d'intégration P7 ajouté à la section « Couche IA
+  branchée » (matelas de trésorerie, climat et régime TVA patchés VIA L'ÉTAT, stubs
+  réseau/stockage) — aucun nouvel APPROX moteur.
+
+## Prochaine étape : P8 (contenu — 200+ événements, achievements, tutoriel, DA pass complet, PWA, code-split)
 
 Reste noté au passage de P5/P6 : anomalie d'équilibrage `marketplace-services` (P9), politique
 d'embauche du bot headless, `/simulate` actes III-V (P9 — le worker Comlink et le bench CI
@@ -1039,3 +1197,5 @@ sont livrés), décision de cession des titres apportés (déchéance 150-0 B te
 événements `groupeRequis` hors tirage (rupture de seed à assumer en P8/P9), bump recharts fait
 en P3. Nouveaux docs de conception présents dans l'arbre : `docs/PEDAGOGIE.md` (règle R-P
 ajoutée à CLAUDE.md) et `docs/GUICHET-REEL.md` — à intégrer au séquencement P7+.
+Nouveau (P7) : branchement OSS/export UE dans la boucle pour rendre `PREMIER_EXPORT_UE`
+détectable (le rendu UI de `rapport.saviezVous` est livré — reste le déclencheur moteur).

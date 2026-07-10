@@ -4,16 +4,28 @@
 // Composant pur : lookup des définitions dans les DONNÉES (src/data/events.ts), zéro calcul.
 
 import { EVENTS_TOUS } from '../../data/events'
+import type { CodexId } from '../../data/codex'
 import type { EvenementDef } from '../../engine/events/eventEngine'
 import type { EvenementEnAttente } from '../../engine/sim/state'
 import { Carte } from '../composants/Carte'
 import { Courrier } from '../composants/Courrier'
+import { CarteSaviezVous } from './CarteSaviezVous'
 
 // Index complet (actes I-III) : le turnResolver tire désormais sur EVENTS_TOUS — un pli
 // d'acte III doit trouver sa définition ici comme les autres.
 const INDEX_EVENEMENTS: ReadonlyMap<string, EvenementDef> = new Map(
   EVENTS_TOUS.map((def) => [def.id, def]),
 )
+
+/** P7 — plis de presse ouvrant une INTERVIEW négociée (session IA, persona journaliste) :
+ *  liste de DESIGN des événements où un journaliste tend son micro. La réponse au pli
+ *  (cases du formulaire) reste indépendante — l'interview est un droit de réponse EN PLUS. */
+const EVENEMENTS_INTERVIEW: ReadonlySet<string> = new Set([
+  'enquete-journaliste',
+  'article-presse-locale',
+  'presse-portrait-batisseur',
+  'enquete-journalistique-internationale',
+])
 
 export interface BannetteProps {
   attentes: EvenementEnAttente[]
@@ -24,9 +36,23 @@ export interface BannetteProps {
    *  rendu comme un courrier, SANS transiter par le pool d'événements (R6). Non bloquant :
    *  il ne compte pas dans le badge des courriers en souffrance. */
   noteEC?: string | null
+  /** P7 — id de la carte « Le saviez-vous ? » posée par le moteur (rapport.saviezVous). */
+  saviezVousId?: string | null
+  /** P7 — ouvre le codex « Permis d'entreprendre » sur une fiche (carte saviez-vous). */
+  onOuvrirCodex?: (ficheId: CodexId) => void
+  /** P7 — ouvre la salle de négociation INTERVIEW sur un pli de presse (sujet = objet du pli). */
+  onNegocierInterview?: (evenementId: string, sujet: string) => void
 }
 
-export function Bannette({ attentes, reponses, onRepondre, noteEC = null }: BannetteProps) {
+export function Bannette({
+  attentes,
+  reponses,
+  onRepondre,
+  noteEC = null,
+  saviezVousId = null,
+  onOuvrirCodex,
+  onNegocierInterview,
+}: BannetteProps) {
   const plis = attentes
     .map((attente) => ({ attente, def: INDEX_EVENEMENTS.get(attente.evenementId) }))
     .filter((pli): pli is { attente: EvenementEnAttente; def: EvenementDef } => pli.def !== undefined)
@@ -49,6 +75,15 @@ export function Bannette({ attentes, reponses, onRepondre, noteEC = null }: Bann
             : 'courrier en souffrance — la bannette est à jour'}
         </span>
       </div>
+
+      {saviezVousId !== null && (
+        <div className="mb-4">
+          <CarteSaviezVous
+            id={saviezVousId}
+            {...(onOuvrirCodex !== undefined ? { onOuvrirCodex } : {})}
+          />
+        </div>
+      )}
 
       {noteEC !== null && (
         <div className="mb-4">
@@ -116,6 +151,15 @@ export function Bannette({ attentes, reponses, onRepondre, noteEC = null }: Bann
                           </button>
                         )
                       })}
+                      {onNegocierInterview !== undefined && EVENEMENTS_INTERVIEW.has(def.id) && (
+                        <button
+                          type="button"
+                          onClick={() => onNegocierInterview(def.id, def.titre)}
+                          className="libelle-cerfa self-start border-2 border-texte bg-carte px-2.5 py-1.5 text-sm font-semibold hover:bg-texte/10"
+                        >
+                          Accorder une interview (négocier)
+                        </button>
+                      )}
                       {!traite && (
                         <p className="text-xs opacity-70">
                           Sans réponse de votre part avant la clôture, la première option

@@ -46,6 +46,16 @@ import {
 import { avancerPret, creerPret, evaluerDemandePret } from '../finance/loans'
 import { calculerBFR } from '../finance/bfr'
 import {
+  bornesClientGCDepuisEtat,
+  bornesFournisseurDepuisEtat,
+  bornesInterviewDepuisEtat,
+} from '../nego/bornes'
+import {
+  ID_EFFET_GREVE_NAO,
+  LIBELLE_HONORAIRES_CAC,
+  carteSaviezVousDuMois,
+} from './saviezVous'
+import {
   appliquerEffets,
   embargoActif,
   facteurChocChange,
@@ -308,7 +318,18 @@ const NOM_CHEVALIER_BLANC = 'Chevalier blanc'
 /** Libellés pivots des flux acte V. */
 const LIBELLE_TOP_UP_PILIER2 = 'Impôt complémentaire Pilier 2 (imposition minimale mondiale)'
 const LIBELLE_COTATION = 'Frais annuels de cotation (Euronext, services titres, information réglementée)'
-const LIBELLE_HONORAIRES_CAC = 'Honoraires du commissaire aux comptes'
+// LIBELLE_HONORAIRES_CAC / ID_EFFET_GREVE_NAO : importés de ./saviezVous (point de vérité
+// partagé émission ↔ détection pédagogique).
+// P7 — accords négociés (sessions IA) : durée d'effet et volume grand compte, DESIGN.
+const ID_EFFET_ACCORD_FOURNISSEUR = 'nego-fournisseur'
+const ID_EFFET_CONTRAT_GRAND_COMPTE = 'nego-grand-compte'
+/** Durée contractuelle des accords négociés (design) : 12 mois, renouvelables en renégociant. */
+const DUREE_ACCORD_NEGOCIE_MOIS = 12
+/** Volume supplémentaire apporté par un contrat cadre grand compte, AVANT rognage par la
+ * remise consentie (design) — le facteur net reste borné par le clamp des bornes moteur. */
+const BONUS_DEMANDE_GRAND_COMPTE = 0.15
+/** Échelle de réputation de l'état (EtatEntreprise.reputation, 0-5 — design). */
+const REPUTATION_MAX = 5
 
 function clamp(valeur: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, valeur))
@@ -754,7 +775,18 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
         dejaPretBancaire: e.prets.some((p) => p.type === 'BANCAIRE' && p.moisRestants > 0),
       })
       if (verdict.accorde) {
-        const pret = creerPret({ id: `pret-m${mois}`, ...demande })
+        // P7 — taux négocié (session banquier) : RE-clampé ici dans la fourchette LÉGALE
+        // (R2 : le moteur ne croit ni l'IA ni l'UI) ; absent = milieu de fourchette (creerPret).
+        const { tauxMin, tauxMax } = LEGAL_FR_2026.aidesCreateur.pretBancaire
+        const pret = creerPret({
+          id: `pret-m${mois}`,
+          type: demande.type,
+          montant: demande.montant,
+          dureeMois: demande.dureeMois,
+          ...(demande.tauxAnnuel !== undefined
+            ? { tauxAnnuel: clamp(demande.tauxAnnuel, tauxMin, tauxMax) }
+            : {}),
+        })
         e.prets.push(pret)
         e.treso += pret.principalRestant
         encaissements.push({ libelle: 'Prêt bancaire débloqué', montant: pret.principalRestant })
@@ -768,6 +800,79 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     e.treso -= montant
     e.entreprise.stocksValeur += montant
     decaissements.push({ libelle: 'Investissement en stock', montant })
+  }
+
+  // ————— P7 — issues des sessions de négociation IA : RE-clampées ICI dans les bornes
+  // moteur (R2 : les clamps d'actions.ts sont une politesse, celui-ci fait foi). —————
+  if (decisions.accordFournisseur !== undefined) {
+    const bornes = bornesFournisseurDepuisEtat(e)
+    const remisePct = clamp(decisions.accordFournisseur.remisePct, 0, bornes.remiseMaxPct)
+    const delaiJours = Math.round(
+      clamp(
+        decisions.accordFournisseur.delaiPaiementJours,
+        bornes.delaiPaiementMinJours,
+        bornes.delaiPaiementMaxJours,
+      ),
+    )
+    // Un seul accord fournisseur actif à la fois : renégocier REMPLACE l'accord en cours.
+    e.effetsActifs = e.effetsActifs.filter((ef) => ef.evenementId !== ID_EFFET_ACCORD_FOURNISSEUR)
+    e.effetsActifs.push({
+      evenementId: ID_EFFET_ACCORD_FOURNISSEUR,
+      type: 'COUT_MULT',
+      facteur: 1 - remisePct,
+      moisFin: mois + DUREE_ACCORD_NEGOCIE_MOIS,
+    })
+    alertes.push(
+      `Accord fournisseur signé : remise de ${(remisePct * 100).toFixed(1)} % sur les achats ` +
+        `pendant ${DUREE_ACCORD_NEGOCIE_MOIS} mois (règlement à ${delaiJours} j — les achats du ` +
+        `jeu restent décaissés comptant).`,
+    )
+  }
+  if (decisions.contratGrandCompte !== undefined) {
+    if (!e.segments.some((s) => s.b2b)) {
+      alertes.push(
+        `Contrat grand compte sans suite : aucun segment B2B sur votre marché — le service ` +
+          `achats classe le dossier.`,
+      )
+    } else {
+      const bornes = bornesClientGCDepuisEtat(e)
+      const remisePct = clamp(decisions.contratGrandCompte.remiseExigeePct, 0, bornes.remiseMaxPct)
+      const delaiJours = Math.round(
+        clamp(decisions.contratGrandCompte.delaiPaiementJours, 0, bornes.delaiPaiementMaxJours),
+      )
+      // Volume du contrat cadre rogné par la remise consentie (APPROX — la remise n'est pas
+      // modélisée par client : elle ampute le gain de demande, à prix affiché constant).
+      e.effetsActifs = e.effetsActifs.filter(
+        (ef) => ef.evenementId !== ID_EFFET_CONTRAT_GRAND_COMPTE,
+      )
+      e.effetsActifs.push({
+        evenementId: ID_EFFET_CONTRAT_GRAND_COMPTE,
+        type: 'DEMANDE_MULT',
+        facteur: 1 + BONUS_DEMANDE_GRAND_COMPTE * (1 - remisePct),
+        moisFin: mois + DUREE_ACCORD_NEGOCIE_MOIS,
+      })
+      alertes.push(
+        `Contrat cadre grand compte signé : remise consentie de ${(remisePct * 100).toFixed(1)} %, ` +
+          `règlement à ${delaiJours} j (plafond légal respecté), volume additionnel pendant ` +
+          `${DUREE_ACCORD_NEGOCIE_MOIS} mois.`,
+      )
+    }
+  }
+  if (decisions.reponseInterview !== undefined) {
+    const bornes = bornesInterviewDepuisEtat(e)
+    const delta = clamp(
+      decisions.reponseInterview.deltaReputation,
+      bornes.deltaReputationMin,
+      bornes.deltaReputationMax,
+    )
+    e.entreprise.reputation = clamp(e.entreprise.reputation + delta, 0, REPUTATION_MAX)
+    alertes.push(
+      delta > 0
+        ? `L'article paraît : le portrait vous est favorable — votre réputation en profite.`
+        : delta < 0
+          ? `L'article paraît : l'angle est à charge — votre réputation encaisse.`
+          : `L'article paraît, neutre : ni fleurs ni couronnes.`,
+    )
   }
 
   // Acte III — ajustement direct d'un pool d'ETP (etp > 0 embauche, etp < 0 réduit le pool).
@@ -1703,7 +1808,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
       } else if (resultatNAO.greveJours > 0) {
         // Grève : perte de capacité jours/30 pendant un mois (granularité mensuelle — APPROX).
         e.effetsActifs.push({
-          evenementId: 'nao-greve',
+          evenementId: ID_EFFET_GREVE_NAO,
           type: 'CAPACITE_MULT',
           facteur: clamp(1 - resultatNAO.greveJours / JOURS_PAR_MOIS, 0, 1),
           moisFin: mois + 1,
@@ -3435,6 +3540,15 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   }
   if (rapportGuichet !== undefined) rapport.guichet = rapportGuichet
   if (consolidationDuMois !== undefined) rapport.consolidation = consolidationDuMois
+
+  // P7 — carte « Le saviez-vous ? » : première fois qu'une mécanique mord (détection dérivée
+  // de l'état, engine/sim/saviezVous). Une carte max par mois, jamais deux fois la même —
+  // la mémoire (saviezVousVus) vit dans l'état, donc dans les sauvegardes.
+  const carteSaviezVous = carteSaviezVousDuMois({ avant: etat, apres: e, rapport })
+  if (carteSaviezVous !== null) {
+    rapport.saviezVous = carteSaviezVous.id
+    e.saviezVousVus = [...(e.saviezVousVus ?? []), carteSaviezVous.id]
+  }
   e.historique.push(structuredClone(rapport))
 
   e.meta = {

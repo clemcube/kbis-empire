@@ -21,6 +21,9 @@ export interface CapTableVueProps {
   leveeEnAttente: { montant: number; preMoney: number } | null
   onLever: (demande: { montant: number; preMoney: number }) => void
   onAnnulerLevee: () => void
+  /** P7 — ouvre la salle de négociation avec le fonds (session IA, stades privés uniquement —
+   *  les tickets d'IPO passent par « Entrer en bourse »). */
+  onNegocier?: (demande: { montant: number; preMoney: number }) => void
 }
 
 /** Teintes par rôle (charte) : le fondateur à l'encre Marianne, les fonds au surligneur,
@@ -47,11 +50,13 @@ function ModaleLevee({
   caAnnuel,
   onLever,
   onFermer,
+  onNegocier,
 }: {
   capTable: CapTable
   caAnnuel: number
   onLever: (demande: { montant: number; preMoney: number }) => void
   onFermer: () => void
+  onNegocier?: (demande: { montant: number; preMoney: number }) => void
 }) {
   const [montantTexte, setMontantTexte] = useState('0')
   const [preMoney, setPreMoney] = useState(0)
@@ -184,16 +189,30 @@ function ModaleLevee({
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  onLever({ montant, preMoney: preMoneyBornee })
-                  onFermer()
-                }}
-                className="self-start border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1414a0]"
-              >
-                Signer la term sheet
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onLever({ montant, preMoney: preMoneyBornee })
+                    onFermer()
+                  }}
+                  className="border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1414a0]"
+                >
+                  Signer la term sheet
+                </button>
+                {onNegocier !== undefined && stade !== 'IPO' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNegocier({ montant, preMoney: preMoneyBornee })
+                      onFermer()
+                    }}
+                    className="libelle-cerfa border-2 border-texte bg-carte px-4 py-2 text-sm font-semibold hover:bg-texte/10"
+                  >
+                    Négocier avec le fonds
+                  </button>
+                )}
+              </div>
               <p className="text-xs opacity-70">
                 L'encaissement et la dilution seront actés à la clôture du mois — aucune banque
                 ne vire un vendredi soir.
@@ -212,6 +231,7 @@ export function CapTableVue({
   leveeEnAttente,
   onLever,
   onAnnulerLevee,
+  onNegocier,
 }: CapTableVueProps) {
   const [modaleOuverte, setModaleOuverte] = useState(false)
 
@@ -285,6 +305,7 @@ export function CapTableVue({
           caAnnuel={caAnnuel}
           onLever={onLever}
           onFermer={() => setModaleOuverte(false)}
+          {...(onNegocier !== undefined ? { onNegocier } : {})}
         />
       )}
     </Carte>

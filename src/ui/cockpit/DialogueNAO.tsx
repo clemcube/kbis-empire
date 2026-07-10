@@ -20,6 +20,9 @@ export interface DialogueNAOProps {
   propositionEnAttente: { augmentation: number; prime: number } | null
   onProposer: (proposition: { augmentation: number; prime: number }) => void
   onRetirer: () => void
+  /** P7 — ouvre la salle de négociation avec le délégué syndical (session IA, bornes moteur),
+   *  la proposition courante des curseurs servant d'ouverture. */
+  onNegocier?: (proposition: { augmentation: number; prime: number }) => void
 }
 
 /** Délai d'inaction avant résolution forcée à la borne haute — constante de DESIGN alignée
@@ -35,6 +38,7 @@ export function DialogueNAO({
   propositionEnAttente,
   onProposer,
   onRetirer,
+  onNegocier,
 }: DialogueNAOProps) {
   const { bornes } = nao
   const [augmentation, setAugmentation] = useState(
@@ -113,21 +117,40 @@ export function DialogueNAO({
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() =>
-                  onProposer({
-                    augmentation: Math.min(
-                      bornes.augmentationMax,
-                      Math.max(bornes.augmentationMin, augmentation),
-                    ),
-                    prime: Math.min(bornes.primeMax, Math.max(0, prime)),
-                  })
-                }
-                className="self-start border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1414a0]"
-              >
-                Envoyer la proposition
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onProposer({
+                      augmentation: Math.min(
+                        bornes.augmentationMax,
+                        Math.max(bornes.augmentationMin, augmentation),
+                      ),
+                      prime: Math.min(bornes.primeMax, Math.max(0, prime)),
+                    })
+                  }
+                  className="border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1414a0]"
+                >
+                  Envoyer la proposition
+                </button>
+                {onNegocier !== undefined && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onNegocier({
+                        augmentation: Math.min(
+                          bornes.augmentationMax,
+                          Math.max(bornes.augmentationMin, augmentation),
+                        ),
+                        prime: Math.min(bornes.primeMax, Math.max(0, prime)),
+                      })
+                    }
+                    className="libelle-cerfa border-2 border-texte bg-carte px-4 py-2 text-sm font-semibold hover:bg-texte/10"
+                  >
+                    Négocier avec le délégué
+                  </button>
+                )}
+              </div>
             )}
           </div>
         }
