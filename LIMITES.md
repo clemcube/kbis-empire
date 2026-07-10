@@ -958,13 +958,201 @@ Approximations et conventions moteur (R8) :
   l'alerte existent.
 - **Filtre filiales étrangères** : tag `filialesEtrangeresRequises`, filtré par le paramètre
   optionnel `filialesEtrangeres` du tirage — à défaut, dérivé du champ optionnel `pays` de la
-  vue structurelle des filiales (`ExtensionEtatActe4.filiales`). Les états P5 (`FilialeEtat`
-  sans pays) dérivent « false » : ces 10 événements restent hors tirage tant que P6 ne pose
-  pas le pays des filiales.
+  vue structurelle des filiales (`ExtensionEtatActe4.filiales`). LEVÉE (P6) : le turnResolver
+  passe désormais la valeur RÉELLE (`filialeEtrangerePresente`, dérivée de
+  `groupe.filiales[].pays`) — sans filiale étrangère elle vaut false, égale au défaut : les
+  runs antérieurs restent identiques à l'octet.
 - **Montants de design** : dépenses d'événements acte V à l'échelle groupe (60 k€ à 1,2 M€),
   cohérentes avec le pool acte IV ; le dividende marocain est encaissé NET de la retenue à la
   source conventionnelle (`COUNTRIES_2026.MA`), calcul effectué dans le fichier data (R1) ;
   la subvention de relocalisation est bornée par `LEGAL_FR_2026.aidesCreateur.france2030`.
+
+## Intégration acte V (P6 — turnResolver, sim/acte.ts, state.ts)
+
+- **Jalons d'entrée en acte V** (`sim/acte.ts`, DESIGN spec — pas des valeurs légales) :
+  effectif ≥ 1 000 (aligné s1000/CSRD) OU filiale hors de France OU cotation en bourse. La
+  spec cite « filiale hors-UE » ; le jeu retient hors-FRANCE (toute filiale à l'étranger
+  change l'échelle : change, retenues, prix de transfert jouent dès l'UE hors France).
+- **Filiales étrangères en EUR de référence** : les agrégats (`ebitdaMensuelMoyen`, `ca`,
+  `treso`) restent stockés en contre-valeur EUR au cours de départ `FX_2026.coursDepart` ;
+  seuls les FLUX mensuels se convertissent au cours seedé du mois (facteur
+  `coursDepart/coursDuMois × facteurChocChange`, via `fx.ts`). Le STOCK de trésorerie locale
+  n'est jamais réévalué (pas d'écart de conversion bilanciel) — APPROX. La dotation en
+  capital arrive telle quelle dans la caisse locale.
+- **Marche des cours (fork `a5-fx`)** : pas mensuel = `FX_2026.volatiliteMensuelle` (donnée),
+  cours clampé à ±20 % du cours de départ (`FX_DEVIATION_MAX`, DESIGN : le change bouscule
+  les marges sans les anéantir). `coursDevises` n'est posé — et le fork consommé — que si une
+  filiale étrangère existe (garde-fou octet). Une devise entre dans la marche au tour qui
+  suit la création de la première filiale qui la porte.
+- **Greenfield étranger** : EBITDA mensuel initial = capital × 1,5 % × (100 / indice de coût
+  salarial du pays) — DESIGN : charges et salaires locaux sont ABSORBÉS dans ce rendement
+  (R9 : agrégats, pas de simulation de marché par filiale). Le marché local compose ensuite
+  l'EBITDA moyen au rythme de `croissanceMarcheAnnuelle/12` (donnée pays) — appliqué aux
+  seules filiales étrangères, les filiales françaises gardent leur agrégat P5 constant.
+- **Embargo** : `embargoActif` gèle le CA ET l'EBITDA du mois de la filiale du pays (0 dans
+  les flux et la consolidation) — la trésorerie locale et les fees déjà en caisse restent
+  accessibles (les mesures visent les flux d'activité, pas la caisse — DESIGN). L'implantation
+  dans un pays sous embargo est refusée.
+- **Retenues à la source** : uniquement sur les DIVIDENDES remontés (les intérêts/redevances
+  intragroupe n'existent pas comme flux dans le modèle). Impôt français « sur ce revenu » du
+  butoir approché à `baseImposable × taux normal IS` ; le crédit conventionnel s'impute sur
+  `isN1` à la bascule d'année, plancher 0, SANS report ni panier par pays — un exercice
+  déficitaire perd le crédit (comportement conforme au butoir, mais sans la temporalité fine).
+- **Pilier 2** : vérification à la bascule d'année seulement (l'impôt est annuel) — le flag
+  `CONTROLE_PILIER2` y attend et force la vérification sous le seuil (contrôle blanc :
+  alerte, aucun flux). CA consolidé apprécié par `caAnnuelConsolideApproche` (jalon d'acte,
+  pas la consolidation exacte) — APPROX. Impôts couverts = ceux du modèle : IS local des
+  filiales étrangères au taux RÉDUIT du pays quand il existe (DESIGN assumé : la filiale
+  optimise localement, c'est précisément le TEI que le top-up rattrape — la Pologne à 9 %
+  produit le golden T20 en situation), IS d'ensemble/individuel côté France. Exclusion de
+  substance non mobilisée (aucune masse salariale par filiale — top-up conservateur).
+  QDMTT / IIR / UTPR non modélisés : le top-up est décaissé par la mère en échéance fiscale
+  française (type SOLDE_IS), quel que soit le mécanisme réel de collecte.
+- **CBAM** : gué acte V + année ≥ `achatCertificatsApartirDe` (donnée) — les volumes des
+  actes I-IV sont réputés sous le seuil de minimis (DESIGN, garde-fou octet). Tonnes du mois
+  dérivées des coûts variables (part importée et prix de la tonne par archétype importateur —
+  table `CBAM_IMPORTATEURS`, heuristique secteur DESIGN : atelier-laser/plombier → acier,
+  greentech → aluminium). Le coût ANNUEL se recalcule sur le cumul (minimis et quotas dans
+  `coutCBAM`), le mois règle le delta — un changement de part de quotas gratuits en cours
+  d'année (événement `cbam-fin-quotas-gratuits`, permanent une fois vu) rattrape donc
+  rétroactivement le cumul dans le mois du changement. Part transitoire 0,5 avant
+  l'événement — APPROX phase-out 2026-2034.
+- **Prix de transfert** : seuls les management fees vers les filiales ÉTRANGÈRES nourrissent
+  l'assiette (écart mensuel aux bornes « services » de la donnée, marge = fees/CA du mois) ;
+  l'assiette s'accumule SANS prescription jusqu'au contrôle (pas de fenêtre de 3 ans).
+  Contrôle : flag événementiel = immédiat à la clôture du tour ; tirage annuel `a5-pt` à la
+  bascule (proba 0,2 DESIGN) seulement si documentation requise (donnée) ET écart > 0.
+  Redressement : rappel au taux STANDARD du pays de chaque juridiction + majoration
+  « manquement délibéré » (A9) appliquée par toutes les juridictions — APPROX ; décaissé par
+  la mère (convention groupe des squelettes). Pas de perte de légalité (différend
+  d'évaluation, pas une fraude).
+- **Contrôle domestique des fees (a4-fees-controle) vs prix de transfert** : les filiales
+  ÉTRANGÈRES sont EXCLUES de la boucle de réintégration AAG à la bascule (revue acte V) —
+  leur canal de sanction est exclusivement le contrôle PT ci-dessus ; sans ce filtre, la
+  fraction des fees au-delà du prix de marché était redressée deux à trois fois (rappel à
+  l'IS français + IS local sur le résultat gonflé + redressement PT). Le filtre est APRÈS le
+  tirage : le fork `a4-fees-controle` reste consommé une fois par bascule (R6, garde-fou
+  octet actes I-IV). Nuance résiduelle : `risqueRedressementFees` reste évalué sur TOUTES
+  les filiales (max) — un groupe dont seules les filiales étrangères surfacturent peut donc
+  déclencher un contrôle domestique qui ne trouve rien (tirage blanc sans effet ni alerte,
+  fork nommé : aucun impact sur les autres flux aléatoires).
+- **IPO** : années de comptes certifiés DÉRIVÉES de l'historique (rapports où les honoraires
+  CAC ont été payés — aucun champ d'état, garde-fou octet) ; juste valeur pré-IPO = EBITDA
+  consolidé approché × multiple sectoriel ; décote et frais au MILIEU des fourchettes de la
+  donnée (le joueur ne les négocie pas — DESIGN) ; flottant non conforme ⇒ l'opération
+  échoue sans flux. Frais annuels de cotation au mois calendaire anniversaire, milieu de
+  fourchette. Gate d'acte IV sur la décision (une introduction se prépare en groupe — DESIGN).
+- **Profondeur de marché de l'IPO (borne R2, revue acte V)** : le montant levé est CLAMPÉ
+  par le moteur à `montantLeveMaxIPO` (= valo d'introduction × d/(1−d), d = `DILUTION_IPO_MAX`
+  0,49 de equity.ts) — le flottant ne dépasse jamais la dilution IPO max de design, le
+  fondateur garde la majorité ; si le plaçable tombe sous le ticket minimal (valorisation
+  faible ou nulle), l'introduction est refusée avec alerte. Avant cette borne, un montant
+  arbitraire (voire une valorisation nulle) donnait un flottant ≈ 100 % « conforme » et
+  créditait la trésorerie sans limite. Même logique côté levées privées : le stade IPO est
+  exclu de la décision `leveeDeFonds` (ticket ouvert [10 M€, +∞)) — au-delà du plafond
+  série B/C, l'alerte renvoie vers `entrerEnBourse`. La prévisualisation UI (CarteBourse)
+  n'applique pas ce clamp (champ libre, préviz indicative) : l'alerte de clôture fait foi.
+- **Profit warning** : sans réponse pendant 2 mois, le silence vaut TAIRE (DESIGN, pattern
+  NAO). Effets bornés moteur : COMMUNIQUER = demande ×0,95 pendant 3 mois + légalité +2 ;
+  TAIRE = réputation −0,3 + légalité −8 — le « risque AMF » passe par les événements
+  existants (le score de légalité dégradé les rend éligibles), pas par une amende dédiée.
+- **OPA hostile (boss)** : gisement = flottant (cotée) ou parts INVESTISSEUR (non cotée) —
+  un chevalier blanc entré au capital d'une précédente OPA redevient visable par la
+  suivante (DESIGN : les alliances ne sont pas éternelles). Rafle mensuelle 15-35 % du
+  gisement restant (fork `a5-opa`), à partir du tour suivant l'ouverture ; l'initiateur
+  retire son offre dès que le seuil de contrôle devient mathématiquement inatteignable
+  (acquis + restant < seuil) — le rachat d'actions peut donc TUER l'offre, c'est la défense.
+  Rachat au prix d'offre (valorisation approchée × (1 + prime)), titres relués au SEUL
+  fondateur (annulation simplifiée — APPROX : la relution réelle profiterait à tous). Les
+  achats de l'initiateur se font auprès des porteurs, AUCUN flux chez la société. Cause de
+  fin dédiée `PERTE_CONTROLE_OPA` (écran FIN complété).
+- **Événements `groupeRequis` toujours hors tirage (préexistant, HORS périmètre P6)** : le
+  turnResolver ne passe pas le paramètre `groupe` au tirage et ne pose jamais la vue
+  `ExtensionEtatActe4.filiales` — le défaut dérive false même avec un groupe réel. Corriger
+  changerait les pools de tirage des runs acte IV existants (garde-fou octet P6 prioritaire) :
+  à traiter par un lot qui assume la rupture de seed (P8 contenu ou P9 équilibrage).
+- **Intégration fiscale** : le périmètre intégrable exclut désormais explicitement les
+  filiales étrangères (art. 223 A — IS français requis) ; les filiales FR sans champ `pays`
+  gardent le comportement P5 à l'identique.
+- **Test « ACTE V JOUABLE »** (`tests/integration/acte5.test.ts`) : la trajectoire de
+  référence (saas-b2b, seed 20260712, 60 ETP → holding → filiale US, 18 clôtures sur deux
+  bascules d'année) joue avec un matelas de trésorerie de TEST (200 M€), une filiale
+  FRANÇAISE de convention injectée via l'état (le pipeline M&A complet vit dans
+  acte4.test.ts) qui porte l'EBITDA consolidé de la valorisation d'introduction, des
+  exercices forcés VIA L'ÉTAT (résultat 2026 de la mère pour un IS vérifiable à l'euro ;
+  profit polonais 2027 + seuil de CA consolidé pour rejouer le golden T20 en situation) et
+  une réputation reposée avant l'appel au chevalier blanc (les événements du run peuvent
+  l'éroder). Les flags d'événements (`profitWarningExige`, `opaHostileEnCours`) sont posés
+  par l'état — même convention que les événements qui les portent. La trésorerie de la MÈRE
+  n'est jamais patchée : la réconciliation reste chaînée sur les 18 tours. Le test valide la
+  MÉCANIQUE de l'acte V, pas l'équilibrage économique (P9).
+
+## UI acte V (P6 — src/ui/cockpit/ : onglet Monde, carte Bourse, bannière OPA, conformité mondiale)
+
+Duplications d'affichage et partis pris DA — l'UI ne calcule rien, mais quelques conventions
+du moteur sont RECOPIÉES côté présentation (le moteur reste seul juge à la clôture) :
+
+- **Carte du monde = grille de vignettes-pays** (pas de SVG cartographique) : parti pris DA
+  documenté — la mappemonde du guichet est un classeur de fiches Cerfa, la grille dégrade
+  naturellement en liste sous 640 px (mission « la carte dégrade en liste »).
+- **Facteur de conversion d'affichage** (`CarteMonde.facteurConversionAffichage`) : miroir du
+  helper interne du turnResolver, composé exclusivement de fonctions PURES du moteur
+  (`versEuros`/`depuisEuros`/`coursDepart` de fx.ts, `facteurChocChange` d'eventEngine) sur le
+  cours du mois porté par l'état — si la convention moteur change, ce miroir doit suivre.
+- **« TEI local (taux appliqué) »** : lu dans `COUNTRIES_2026[pays].is` (réduit s'il existe,
+  sinon standard) — c'est le taux que le turnResolver applique aux filiales étrangères, pas un
+  TEI GloBE recalculé (le vrai TEI vit dans les alertes Pilier 2 du rapport, reprises telles
+  quelles).
+- **Libellés pivots dupliqués** pour RETROUVER les lignes du rapport (jamais pour recalculer) :
+  `Management fees — `, `Dividende remonté — `, `Retenue à la source — ` (CarteMonde),
+  `Certificats CBAM — ` (ReglementationMondiale), `Honoraires du commissaire aux comptes`
+  (CarteBourse — dénombrement des exercices certifiés, même dérivation d'historique que le
+  moteur `anneesComptesCertifies`).
+- **Prévisualisation IPO indicative** : `structurerIPO` sur COPIE `structuredClone` (pattern
+  CapTableVue, non-mutation testée), avec une juste valeur pré-IPO d'AFFICHAGE = EBITDA
+  consolidé du dernier rapport × 12 × multiple sectoriel (fonctions moteur `valorisationSimple`
+  / `multiplesSectoriels`) — le turnResolver arrête la sienne sur `ebitdaAnnuelConsolide`
+  (conventions d'annualisation différentes en cours d'année) ; l'écart est assumé et signalé
+  à l'écran (« valorisation définitive arrêtée à la clôture »). Idem pour la « valorisation
+  indicative » de la société cotée.
+- **Constantes de design du moteur dupliquées pour l'affichage** :
+  `PW_DELAI_SILENCE_AFFICHAGE = 2` (PW_MOIS_INACTION_MAX) et
+  `REPUTATION_CHEVALIER_AFFICHAGE = 4` (OPA_REPUTATION_CHEVALIER_BLANC) — non exportées par le
+  turnResolver, le gating UI (bouton chevalier désactivé) est un confort : le moteur re-vérifie.
+- **Conséquences du profit warning décrites qualitativement** (textes miroirs des alertes
+  moteur) : les facteurs chiffrés (demande ×0,95 sur 3 mois, réputation −0,3, légalité ±)
+  ne sont pas exportés — aucun chiffre n'est inventé côté UI.
+- **Placement de la carte Bourse et de l'implantation** : dans l'onglet Monde dès qu'il existe
+  (filiale étrangère OU cotation), sinon dans l'onglet Groupe — le point d'entrée de l'acte V
+  doit précéder l'onglet qu'il ouvre (une seule instance rendue à la fois).
+- **Bannière OPA au-dessus des onglets** (pas dans un volet) : boss fight, lisibilité
+  prioritaire ; le « compte à rebours » est la jauge de titres acquis contre le seuil de la
+  donnée (`GROWTH_2026.opa.seuilControle`) + les points de capital restants (différence de
+  présentation de deux valeurs affichées).
+- **Clamps d'affichage** : dotation en capital et rachat d'actions plancher 0 côté formulaire ;
+  le moteur re-clampe (trésorerie, gisement, embargo) — comme partout ailleurs (R2).
+
+## Worker de clôture & bench R9 (P6 — src/workers/turnWorker.ts, gameStore, scripts/bench.ts)
+
+- **Le worker ne rejoue jamais un calcul différent** : il expose la MÊME `resoudreTour` que le
+  fallback synchrone (chemin unique, R6) — état/décisions/rapport traversent postMessage par
+  clonage structuré (types 100 % JSON, contrainte déjà tenue par les sauvegardes). En
+  environnement sans `Worker` (tests jsdom, tsx headless, SSR), le fallback est STRICTEMENT
+  synchrone : l'état est posé avant le retour de la promesse, comme depuis P3.
+- **Repli définitif en cas d'échec du worker** : au premier échec (chargement, message), le
+  worker est condamné pour la session et le tour est recalculé en direct — une erreur légitime
+  du moteur se reproduit à l'identique (fonction pure) et se propage comme avant.
+- **Ré-entrance ignorée, pas signalée** : pendant une clôture asynchrone (`clotureEnCours`),
+  un second `finDuMois` retourne sans rien faire (le bouton UI est de toute façon désactivé) ;
+  un tour résolu devient orphelin si la partie a changé pendant le calcul (retour accueil,
+  chargement, import) — il est abandonné sans toucher l'état.
+- **Bench (scripts/bench.ts) = conventions de test d'intégration, pas une partie jouée** :
+  trésorerie de bench 2 G€ (mesurer le coût d'un tour, pas la survie), pools ETP/holding/
+  historique CAC injectés, 8 filiales étrangères greenfield + IPO montées par de vrais tours ;
+  toutes les constantes sont du DESIGN (`BENCH_DESIGN`), aucune valeur légale. La porte CI ne
+  borne que la MÉDIANE (< 200 ms/tour) — p95/max sont rapportés à titre indicatif (les runners
+  partagés font des pics) ; le test de fumée `tests/scripts/bench.test.ts` ne borne aucune
+  durée, il vérifie le montage et met le script sous `tsc --noEmit`.
 
 ## Périmètre
 

@@ -113,6 +113,15 @@ export const GROWTH_2026 = {
     bspce: { reserveA: 'SAS_MOINS_15_ANS' }, // APPROX LF récentes — régime fiscal en paramètre P5+
   },
 
+  // ————————————————————————————————— A13 ter. Offres publiques (acte V) —————————————————————————————————
+  opa: {
+    /** Seuil de contrôle des offres publiques : 30 % du capital ou des droits de vote —
+     * seuil de dépôt obligatoire (art. L. 433-3 CMF, art. 234-2 RG AMF). */
+    seuilControle: 0.30,
+    // APPROX — prime d'offre observée sur les OPA Euronext (marché 2026) : bornes du tirage.
+    primeOffre: [0.20, 0.40],
+  },
+
   // ————————————————————————————————— A16. Vie de grande entreprise —————————————————————————————————
   grandeEntreprise: {
     taxeApprentissage: 0.0068,

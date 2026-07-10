@@ -4,27 +4,35 @@
 // Dès l'acte III (acteCourant ≥ 3), un onglet « Direction » s'ouvre : organigramme,
 // politiques de délégation, dialogue NAO et table de capitalisation. Dès qu'un GROUPE existe
 // (etat.groupe), un onglet « Groupe » s'ajoute : holding & filiales, pipeline M&A, dette LBO,
-// consolidation et bannière de procédure collective. Les décisions de direction et de groupe
-// s'empilent dans un PARAPHEUR local et partent avec la clôture du mois.
+// consolidation et bannière de procédure collective. Dès qu'une FILIALE ÉTRANGÈRE existe OU
+// que la société est COTÉE (acte V), un onglet « Monde » s'ajoute : carte du monde des
+// implantations, carte Bourse, conformité mondiale (Pilier 2 / CBAM / prix de transfert) et
+// implantation à l'étranger — et la bannière d'OPA hostile surplombe tout pendant l'offre.
+// Les décisions de direction, de groupe et de monde s'empilent dans un PARAPHEUR local et
+// partent avec la clôture du mois.
 // Toute donnée affichée vient de l'état ou des fonctions PURES du moteur (projectionTreso,
 // echeancesDuMois, calculerBFR, acteCourant, ratioDetteNetteEbitda…) — l'UI n'invente ni ne
 // recalcule rien (R1/R2).
 
 import { useState } from 'react'
 import { ARCHETYPES } from '../../data/archetypes'
+import { COUNTRIES_2026 } from '../../data/countries2026'
 import { capTableInitiale } from '../../engine/finance/equity'
 import { calculerBFR, projectionTreso } from '../../engine/finance/bfr'
 import { echeancesDuMois } from '../../engine/finance/cashflow'
 import { ratioDetteNetteEbitda } from '../../engine/finance/consolidation'
 import type { Politiques } from '../../engine/org/policies'
-import { acteCourant, effectifTotal } from '../../engine/sim/acte'
+import { acteCourant, effectifTotal, filialeEtrangerePresente } from '../../engine/sim/acte'
 import type { DecisionsMensuelles, EtatPartie } from '../../engine/sim/state'
 import { useGameStore } from '../../store/gameStore'
 import { GestionSauvegardes } from '../ecrans/GestionSauvegardes'
 import { BandeauKPI } from './BandeauKPI'
 import { Bannette } from './Bannette'
+import { BanniereOPA } from './BanniereOPA'
 import { BanniereProcedure } from './BanniereProcedure'
 import { CapTableVue } from './CapTableVue'
+import { CarteBourse } from './CarteBourse'
+import { CarteMonde } from './CarteMonde'
 import { ConsolidationVue } from './ConsolidationVue'
 import { CovenantLBO } from './CovenantLBO'
 import { CreationHolding } from './CreationHolding'
@@ -33,12 +41,14 @@ import { Echeancier } from './Echeancier'
 import { GardeFouCloture } from './GardeFouCloture'
 import { GraphiqueTreso } from './GraphiqueTreso'
 import { HoldingFiliales } from './HoldingFiliales'
+import { ImplantationEtrangere } from './ImplantationEtrangere'
 import { Organigramme, LIBELLES_POSTES } from './Organigramme'
 import { PanneauDecisions } from './PanneauDecisions'
 import { ParapheurDeclaratif, declarationsEnAttenteDeSignature } from './ParapheurDeclaratif'
 import { PipelineMA } from './PipelineMA'
 import { PolitiquesDelegation } from './PolitiquesDelegation'
 import { RapportDuMois } from './RapportDuMois'
+import { ReglementationMondiale } from './ReglementationMondiale'
 import { FORMAT_EURO, pourcentage } from './formats'
 import { Carte } from '../composants/Carte'
 
@@ -52,9 +62,9 @@ const CLIMAT_SOCIAL_DEFAUT_AFFICHAGE = 70
 /** Part de CA marketing proposée par défaut dans le volet politiques (design UI). */
 const MARKETING_PCT_DEFAUT = 0.05
 
-type Onglet = 'GUICHET' | 'DIRECTION' | 'GROUPE'
+type Onglet = 'GUICHET' | 'DIRECTION' | 'GROUPE' | 'MONDE'
 
-/** Le parapheur de direction : les décisions d'actes III-IV en attente de la clôture du mois. */
+/** Le parapheur de direction : les décisions d'actes III-V en attente de la clôture du mois. */
 type DecisionsDirection = Pick<
   DecisionsMensuelles,
   | 'embaucheDirecteur'
@@ -72,6 +82,11 @@ type DecisionsDirection = Pick<
   | 'demanderWaiver'
   | 'ouvrirProcedure'
   | 'mandatExpertComptable'
+  | 'creerFilialeEtrangere'
+  | 'entrerEnBourse'
+  | 'reponseProfitWarning'
+  | 'rachatActionsDefense'
+  | 'chevalierBlanc'
 >
 
 /** Défauts d'affichage du volet politiques quand l'état n'en porte pas encore (design UI). */
@@ -160,6 +175,33 @@ function lignesParapheur(direction: DecisionsDirection, etat: EtatPartie): strin
         : 'Mandat expert-comptable — résiliation',
     )
   }
+  if (direction.creerFilialeEtrangere !== undefined) {
+    lignes.push(
+      `Filiale étrangère — ${COUNTRIES_2026[direction.creerFilialeEtrangere.pays].nom} ` +
+        `(dotation ${FORMAT_EURO.format(direction.creerFilialeEtrangere.capital)})`,
+    )
+  }
+  if (direction.entrerEnBourse !== undefined) {
+    lignes.push(
+      `Introduction en bourse — ${FORMAT_EURO.format(direction.entrerEnBourse.montantLeve)} ` +
+        `d'augmentation de capital`,
+    )
+  }
+  if (direction.reponseProfitWarning !== undefined) {
+    lignes.push(
+      direction.reponseProfitWarning === 'COMMUNIQUER'
+        ? 'Avertissement sur résultats — publication au marché'
+        : 'Avertissement sur résultats — silence assumé',
+    )
+  }
+  if (direction.rachatActionsDefense !== undefined) {
+    lignes.push(
+      `Défense anti-OPA — rachat d'actions (${FORMAT_EURO.format(direction.rachatActionsDefense.montant)})`,
+    )
+  }
+  if (direction.chevalierBlanc === true) {
+    lignes.push('Défense anti-OPA — appel à un chevalier blanc')
+  }
   return lignes
 }
 
@@ -201,12 +243,17 @@ export function Cockpit() {
   const bfr = calculerBFR(etat)
   const acte = acteCourant(etat)
   const groupeVisible = etat.groupe !== undefined
+  // Gating de l'onglet Monde (spec acte V) : une filiale hors de France OU la cotation —
+  // les deux prédicats viennent du moteur (filialeEtrangerePresente, état bourse).
+  const mondeVisible = filialeEtrangerePresente(etat) || etat.bourse !== undefined
   const ongletActif: Onglet =
-    onglet === 'GROUPE' && groupeVisible
-      ? 'GROUPE'
-      : onglet === 'DIRECTION' && acte >= 3
-        ? 'DIRECTION'
-        : 'GUICHET'
+    onglet === 'MONDE' && mondeVisible
+      ? 'MONDE'
+      : onglet === 'GROUPE' && groupeVisible
+        ? 'GROUPE'
+        : onglet === 'DIRECTION' && acte >= 3
+          ? 'DIRECTION'
+          : 'GUICHET'
   const parapheur = lignesParapheur(direction, etat)
   // Ratio du covenant : fonction PURE du moteur appliquée aux comptes consolidés du dernier
   // rapport (même convention que le turnResolver) — jamais persisté, peut valoir +Infinity.
@@ -247,6 +294,40 @@ export function Cockpit() {
         : 'border-texte bg-carte text-texte hover:bg-texte/10'
     }`
 
+  // Carte Bourse et implantation à l'étranger : rendues dans l'onglet Monde dès qu'il existe,
+  // sinon dans l'onglet Groupe (le point d'entrée acte V doit précéder l'onglet qu'il ouvre).
+  const carteBourse = (
+    <CarteBourse
+      etat={etat}
+      rapport={dernierRapport}
+      ipoEnAttente={direction.entrerEnBourse ?? null}
+      reponsePWEnAttente={direction.reponseProfitWarning ?? null}
+      onEntrer={(demande) => setDirection((d) => ({ ...d, entrerEnBourse: demande }))}
+      onAnnulerEntree={() =>
+        setDirection(({ entrerEnBourse: _retire, ...reste }) => reste)
+      }
+      onRepondrePW={(reponse) =>
+        setDirection((d) => ({ ...d, reponseProfitWarning: reponse }))
+      }
+      onAnnulerPW={() =>
+        setDirection(({ reponseProfitWarning: _retire, ...reste }) => reste)
+      }
+    />
+  )
+  const implantationEtrangere =
+    etat.groupe?.holdingCreee === true ? (
+      <ImplantationEtrangere
+        etat={etat}
+        enAttente={direction.creerFilialeEtrangere ?? null}
+        onImplanter={(demande) =>
+          setDirection((d) => ({ ...d, creerFilialeEtrangere: demande }))
+        }
+        onAnnuler={() =>
+          setDirection(({ creerFilialeEtrangere: _retire, ...reste }) => reste)
+        }
+      />
+    ) : null
+
   return (
     <div className="min-h-screen bg-fond text-texte">
       <BandeauKPI
@@ -273,6 +354,29 @@ export function Cockpit() {
 
       <main className="mx-auto grid w-full max-w-6xl grid-cols-1 items-start gap-4 px-4 py-4 lg:grid-cols-3">
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
+          {etat.opaEnCours !== undefined && (
+            <BanniereOPA
+              opa={etat.opaEnCours}
+              reputation={etat.entreprise.reputation}
+              treso={etat.treso}
+              moisCourant={etat.meta.mois}
+              alertes={(dernierRapport?.alertes ?? []).filter((alerte) =>
+                /OPA|initiateur|[Cc]hevalier/.test(alerte),
+              )}
+              rachatEnAttente={direction.rachatActionsDefense ?? null}
+              chevalierEnAttente={direction.chevalierBlanc === true}
+              onRacheter={(demande) =>
+                setDirection((d) => ({ ...d, rachatActionsDefense: demande }))
+              }
+              onAnnulerRachat={() =>
+                setDirection(({ rachatActionsDefense: _retire, ...reste }) => reste)
+              }
+              onChevalier={() => setDirection((d) => ({ ...d, chevalierBlanc: true }))}
+              onAnnulerChevalier={() =>
+                setDirection(({ chevalierBlanc: _retire, ...reste }) => reste)
+              }
+            />
+          )}
           {acte >= 3 && (
             <div role="tablist" aria-label="Volets du cockpit" className="flex flex-wrap gap-2">
               <button
@@ -302,6 +406,17 @@ export function Cockpit() {
                   className={classeOnglet(ongletActif === 'GROUPE')}
                 >
                   Groupe
+                </button>
+              )}
+              {mondeVisible && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={ongletActif === 'MONDE'}
+                  onClick={() => setOnglet('MONDE')}
+                  className={classeOnglet(ongletActif === 'MONDE')}
+                >
+                  Monde
                 </button>
               )}
             </div>
@@ -388,6 +503,13 @@ export function Cockpit() {
                 />
               )}
             </>
+          ) : ongletActif === 'MONDE' ? (
+            <>
+              <CarteMonde etat={etat} rapport={dernierRapport} />
+              {carteBourse}
+              <ReglementationMondiale etat={etat} rapport={dernierRapport} />
+              {implantationEtrangere}
+            </>
           ) : etat.groupe !== undefined ? (
             <>
               <BanniereProcedure
@@ -464,6 +586,8 @@ export function Cockpit() {
                 }
               />
               <ConsolidationVue conso={consoDernierRapport} />
+              {!mondeVisible && acte >= 4 && carteBourse}
+              {!mondeVisible && implantationEtrangere}
             </>
           ) : null}
         </div>

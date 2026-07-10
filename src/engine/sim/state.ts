@@ -4,6 +4,7 @@
 // Le RNG n'est jamais stocké : chaque tour dérive ses flux de (seed, mois, domaine) — règle R6.
 
 import type { MicroCategorie, StatutJuridique, TauxTVA, MoisDeJeu } from '../types'
+import type { CodeDevise, CodePays } from '../../data/countries2026'
 import type { CapTable } from '../finance/equity'
 import type { Directeur, PosteDirecteur } from '../org/orgchart'
 import type { Politiques } from '../org/policies'
@@ -18,12 +19,16 @@ export type RegimeImposition = 'IR_MICRO' | 'IR_REEL' | 'IS'
 export type TypeConcurrent = 'AGRESSIF_PRIX' | 'PREMIUM' | 'SUIVEUR' | 'PLATEFORME' | 'FONDS_PREDATEUR'
 export type TypeContrat = 'CDI' | 'CDD' | 'APPRENTI'
 /** P5 — 'PERTE_CONTROLE_FONDS' : deuxième bris de covenant LBO consécutif sans waiver, le
- * pool bancaire exerce ses sûretés et le fonds prend le contrôle (compat : valeur ajoutée). */
+ * pool bancaire exerce ses sûretés et le fonds prend le contrôle (compat : valeur ajoutée).
+ * P6 — 'PERTE_CONTROLE_OPA' : l'initiateur d'une OPA hostile franchit le seuil de contrôle
+ * (GROWTH_2026.opa.seuilControle) sur le flottant ou les parts des fonds — cause distincte
+ * du bris de covenant pour l'écran de fin (compat : valeur ajoutée). */
 export type CauseGameOver =
   | 'LIQUIDATION_JUDICIAIRE'
   | 'RADIATION'
   | 'ABANDON'
   | 'PERTE_CONTROLE_FONDS'
+  | 'PERTE_CONTROLE_OPA'
 export type EtapeRelance = 'AUCUNE' | 'RELANCE' | 'MISE_EN_DEMEURE' | 'INJONCTION'
 export type TypeEcheance =
   | 'LOYER'
@@ -126,6 +131,10 @@ export interface FilialeEtat {
   id: string
   nom: string
   archetypeId: string
+  /** P6 — pays d'implantation (code A15, COUNTRIES_2026) : absent = FR (compat sauvegardes).
+   * Filiale étrangère : agrégats en EUR DE RÉFÉRENCE (contre-valeur au cours de départ
+   * FX_2026) — les FLUX mensuels se convertissent au cours seedé du mois (fork a5-fx). */
+  pays?: CodePays
   /** Fraction de 1 détenue par le groupe (convention pct du projet, alignée equity.ts). */
   detentionPct: number
   ebitdaMensuelMoyen: number
@@ -176,6 +185,31 @@ export interface ProcedureCollectiveEtat {
   moisRestants: number
   /** Durée totale de la période d'observation fixée par le tribunal (resoudreRedressement). */
   observationMoisTotal: number
+}
+
+// ————— Acte V (P6) — bourse, OPA, international —————
+
+/** Société cotée (issue de la décision entrerEnBourse — structurerIPO, engine/finance/ipo). */
+export interface BourseEtat {
+  coteeDepuisMois: MoisDeJeu
+  /** Mois calendaire de l'introduction : les frais annuels de cotation tombent à chaque anniversaire. */
+  moisCalendaireIntroduction: number
+  /** Fraction du capital détenue par le marché à l'introduction (mémoire d'affichage — la
+   * vérité vit dans la cap table, part « Marché (flottant) »). */
+  flottantPct: number
+  /** Mois de jeu où le conseil a exigé un avertissement sur résultats (profitWarningExige) —
+   * sans réponse du joueur sous le délai de design, le silence vaut « taire ». */
+  profitWarningDepuis?: MoisDeJeu
+}
+
+/** OPA hostile en cours : l'initiateur rafle chaque mois une fraction seedée du gisement
+ * (flottant si cotée, parts des fonds sinon) — au seuil de contrôle (GROWTH_2026.opa), game over. */
+export interface OpaEtat {
+  /** Fraction de 1 du capital déjà acquise par l'initiateur (= sa part dans la cap table). */
+  titresAcquisPct: number
+  /** Prime d'offre seedée dans les bornes GROWTH_2026.opa.primeOffre (prix des défenses). */
+  primePct: number
+  lanceeAuMois: MoisDeJeu
 }
 
 export interface Irregularites {
@@ -471,6 +505,27 @@ export interface EtatPartie {
   // ————— Guichet réel (P5bis) — champ OPTIONNEL : les sauvegardes P2-P4 restent chargeables telles quelles —————
   /** Obligations déclaratives (parapheur, escalade, relevé) — migration douce au premier tour. */
   guichet?: GuichetEtat
+  // ————— Acte V (P6) — champs OPTIONNELS : les sauvegardes P2-P5 restent chargeables telles quelles.
+  // Aucun de ces champs n'est posé tant que la partie ne touche pas à l'acte V (garde-fou testé). —————
+  /** Cours EUR/devise du mois (marche aléatoire seedée, fork a5-fx) — présent dès qu'une
+   * filiale étrangère existe ; absent = cours de départ FX_2026. */
+  coursDevises?: Partial<Record<CodeDevise, number>>
+  /** Société cotée en bourse (IPO réalisée). */
+  bourse?: BourseEtat
+  /** OPA hostile en cours sur le capital (boss acte V). */
+  opaEnCours?: OpaEtat
+  /** Impôt complémentaire Pilier 2 constaté à la bascule d'année — échéance fiscale armée au tour suivant. */
+  topUpPilier2Du?: number
+  /** CBAM — tonnes de produits couverts importées sur l'année civile (archétypes importateurs, acte V). */
+  cbamTonnesAnnee?: number
+  /** CBAM — coût de certificats déjà réglé sur l'année (le coût annuel se recalcule sur le cumul). */
+  cbamCoutRegleAnnee?: number
+  /** Prix de transfert — assiette de redressement cumulée par pays (écarts aux bornes de
+   * pleine concurrence des management fees vers les filiales étrangères), purgée au contrôle. */
+  assiettePrixTransfert?: Partial<Record<CodePays, number>>
+  /** Crédits d'impôt conventionnels de l'année (retenues à la source sur dividendes remontés,
+   * plafonnés au butoir) — imputés sur l'IS de la mère à la bascule d'année, sans report. */
+  creditsImpotConventionnels?: number
 }
 
 export interface DecisionsMensuelles {
@@ -523,6 +578,23 @@ export interface DecisionsMensuelles {
   /** Déposer le bilan (acte IV, en cessation des paiements) : ouverture d'un redressement
    * judiciaire — période d'observation seedée, dettes antérieures gelées jusqu'au jugement. */
   ouvrirProcedure?: boolean
+  // ————— Acte V (P6) —————
+  /** Créer une filiale étrangère (greenfield) : capital de dotation + coût d'implantation
+   * (COUNTRIES_2026) décaissés — production en devise locale, convertie chaque mois. */
+  creerFilialeEtrangere?: { pays: CodePays; capital: number }
+  /** S'introduire en bourse : eligibleIPO (montant minimal, comptes certifiés) puis
+   * structurerIPO (décote, flottant, produit net) — la partie devient cotée (acte V). */
+  entrerEnBourse?: { montantLeve: number }
+  /** Répondre à l'exigence d'avertissement sur résultats (profitWarningExige, société cotée) :
+   * COMMUNIQUER refroidit la demande mais reste honnête ; TAIRE coûte réputation et légalité.
+   * Sans réponse sous le délai de design, le silence vaut TAIRE. */
+  reponseProfitWarning?: 'COMMUNIQUER' | 'TAIRE'
+  /** Défense anti-OPA : racheter ses propres actions au prix d'offre (prime comprise) —
+   * clampé par la trésorerie et le gisement restant, titres relués au fondateur. */
+  rachatActionsDefense?: { montant: number }
+  /** Défense anti-OPA : appeler un chevalier blanc (réputation minimale exigée — design) :
+   * il reprend tout le gisement restant, l'OPA échoue. */
+  chevalierBlanc?: boolean
   // ————— Guichet réel (P5bis) —————
   /** declarationId → montant signé (clampé [0, préRempli] par le moteur). Id absent = pli ignoré.
    * Ignoré quand l'auto-signature est active (DECOUVERTE, mandat EC, DAF en poste). */

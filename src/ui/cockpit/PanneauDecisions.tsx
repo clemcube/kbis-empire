@@ -276,11 +276,12 @@ export function PanneauDecisions({
         variante="primaire"
         onClick={() => void cloturer()}
         disabled={clotureEnCours}
+        aria-busy={clotureEnCours}
         className="w-full flex-col py-5 text-xl leading-tight"
       >
         <span>Fin du mois</span>
         <span className="chiffres text-sm font-semibold normal-case tracking-normal">
-          → Mois {moisSuivant}
+          {clotureEnCours ? 'Clôture en cours…' : `→ Mois ${moisSuivant}`}
         </span>
         {declarationsEnAttente > 0 && (
           <span

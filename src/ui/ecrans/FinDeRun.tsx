@@ -46,6 +46,13 @@ const CAUSES_DETAILLEES: Record<CauseGameOver, { motif: string; detail: string }
       'converti sa dette et pris la majorité du capital. Vous conservez un siège au conseil et ' +
       'le souvenir d’avoir été le fondateur. Le fonds vous remercie de votre coopération.',
   },
+  PERTE_CONTROLE_OPA: {
+    motif: 'OPA hostile réussie',
+    detail:
+      "L'initiateur a franchi le seuil de contrôle : l'offre publique hostile aboutit, " +
+      'le concurrent prend le groupe. Le communiqué salue « la vision du fondateur », dont il ' +
+      'se passera désormais. La place vous remercie de votre coopération.',
+  },
 }
 
 function caFactureCumule(etat: EtatPartie): number {

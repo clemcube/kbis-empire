@@ -26,9 +26,22 @@ jobs:
         with:
           path: dist
 
+  # Porte R9 (definition of done) : médiane < 200 ms/tour à l'acte V — scripts/bench.ts
+  # échoue (exit 1) au-delà du seuil.
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run bench
+
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: check
+    needs: [check, bench]
     permissions:
       pages: write
       id-token: write

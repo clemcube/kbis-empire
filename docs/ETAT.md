@@ -1,6 +1,6 @@
 # ÉTAT DU PROJET — KBIS : EMPIRE
 
-Dernière mise à jour : 2026-07-10 — P0 à P5bis terminés, portes vertes (QA finale P5bis, Guichet réel vérifié de bout en bout via le store).
+Dernière mise à jour : 2026-07-10 — P0 à P6 terminés : acte V JOUABLE prouvé via le store (18 clôtures, 2 bascules d'année, OPA défense ET échec, sauvegarde P5bis migrée) ; bench R9 médiane 1,43 ms/tour. `/simulate` actes III-V reporté à P9. Portes vertes (1354 tests).
 
 ## Phases
 
@@ -10,7 +10,7 @@ Dernière mise à jour : 2026-07-10 — P0 à P5bis terminés, portes vertes (QA
 - [x] **P3** Phase 0 + simulateur de statut + cockpit jouable (mode Sprint finissable)
 - [x] **P4** Acte III (seuils sociaux, participation, NAO, délégation, CAC, export UE)
 - [x] **P5** Acte IV (holding, intégration fiscale, M&A, LBO, consolidation)
-- [ ] P6 Acte V (9 pays, prix de transfert, change, Pilier 2, CBAM, IPO, worker)
+- [x] **P6** Acte V (9 pays, prix de transfert, change, Pilier 2, CBAM, IPO, worker) — `/simulate` actes III-V reporté à P9
 - [ ] P7 Couche IA (providers + 11 personas + garde-fous Zod)
 - [ ] P8 Contenu (200+ événements, codex, achievements, tutoriel) + DA + PWA
 - [ ] P9 Équilibrage (/simulate 100), Lighthouse ≥ 90, déploiement
@@ -799,10 +799,243 @@ Cinq lots développés en worktrees isolés pendant P5bis, mergés séquentielle
 Conflits de merge résolus : LIMITES.md (unions), eventEngine.ts (deux paramètres optionnels
 du tirage — `multPoidsParId` P5bis + `filialesEtrangeres` acte V, conservés tous deux).
 
-## Prochaine étape : P6 (intégration)
+### P6 — intégration acte V dans la boucle mensuelle (lead-dev) — 2026-07-10
 
-Reste noté au passage de P5 : anomalie d'équilibrage `marketplace-services` (P9), politique
-d'embauche du bot headless, worker Comlink + `/simulate` actes III-IV (P6/P9), décision de
-cession des titres apportés (déchéance 150-0 B ter — lot cession ou P6), bump recharts fait
+- **Les 8 chantiers câblés** (turnResolver/state/acte, forks rng nommés `a5-*`, tout gué sur
+  l'acte V — **garde-fou octet vérifié par sonde SHA-256** : runs actes I-II 24 mois et
+  acte IV 12 tours identiques à l'octet avant/après, états ET rapports) :
+  1. **Filiales étrangères** : `FilialeEtat.pays?` (défaut FR), décision `creerFilialeEtrangere`
+     (capital + coût d'implantation `COUNTRIES_2026.coutImplantationFiliale` — nouveau champ
+     APPROX — décaissés ; EBITDA initial = capital × 1,5 % × 100/indice du pays, croissance au
+     rythme de la donnée pays) ; agrégats en EUR de référence, FLUX convertis chaque mois au
+     cours seedé (`coursDevises`, marche `a5-fx` au pas de `FX_2026.volatiliteMensuelle`,
+     bornée ±20 % design) × `facteurChocChange` ; `embargoActif` → CA/EBITDA du mois gelés
+     (conso comprise), implantation refusée sous embargo.
+  2. **Retenues à la source** : `remonterDividende` d'une filiale étrangère passe par
+     `retenueSource` (taux conventionnel du pays, net encaissé, alerte butoir) ; crédit
+     conventionnel cumulé (`creditsImpotConventionnels`) imputé sur `isN1` à la bascule,
+     plancher 0, sans report. Intégration fiscale : périmètre restreint aux filiales FR
+     (art. 223 A) — décision ET bascule.
+  3. **Pilier 2** : à la bascule d'année, si `assujettiPilier2(caAnnuelConsolideApproche)` OU
+     flag `CONTROLE_PILIER2` (consommé — contrôle blanc sous le seuil) : `topUpGroupe` sur
+     juridictions réelles (mère FR = résultat + isN1 ; filiales = résultat + IS local au taux
+     RÉDUIT du pays s'il existe, design assumé — la Pologne à 9 % rejoue le golden T20 en
+     situation) ; top-up armé en échéance fiscale SOLDE_IS du tour suivant
+     (`topUpPilier2Du`). QDMTT/IIR/UTPR non modélisés (LIMITES).
+  4. **CBAM** : archétypes importateurs (table design atelier-laser/plombier → acier,
+     greentech → aluminium), gué acte V + année ≥ donnée ; tonnes = fraction des coûts
+     variables / prix de la tonne (design), coût annuel recalculé sur le cumul via `coutCBAM`
+     (minimis, quotas), le mois paie le delta ; l'événement de fin des quotas gratuits fait
+     tomber la part couverte de 0,5 (transition, APPROX) à la donnée (0).
+  5. **Prix de transfert** : fees vers filiales ÉTRANGÈRES confrontés aux bornes « services »
+     chaque mois (`ecartPleineConcurrence`), assiette cumulée par pays
+     (`assiettePrixTransfert`) ; contrôle par flag `CONTROLE_PRIX_TRANSFERT` (immédiat) ou
+     tirage annuel `a5-pt` à la bascule (0,2/an design, si documentation requise et écart > 0) ;
+     redressement multi-pays : rappel au taux IS standard du pays + majoration A9, décaissé
+     mère, assiette purgée ; contrôle blanc si aucun écart.
+  6. **IPO** : décision `entrerEnBourse` (acte ≥ 4) — `eligibleIPO` (comptes certifiés DÉRIVÉS
+     de l'historique des honoraires CAC payés, zéro champ d'état) puis `structurerIPO`
+     (produit brut + frais en 2 lignes, Σ parts = 1, refus si flottant < minimum Euronext) ;
+     état `bourse` (acte V immédiat), frais annuels de cotation au mois anniversaire (milieu
+     de `coutAnnuelCotation`) ; `profitWarningExige` → décision `reponseProfitWarning`
+     COMMUNIQUER (demande ×0,95 × 3 mois, légalité +2) / TAIRE (réputation −0,3, légalité −8),
+     silence 2 mois = TAIRE forcé, flag classé si non cotée.
+  7. **OPA hostile (boss)** : `GROWTH_2026.opa` AJOUTÉ ({ seuilControle: 0.30 — L. 433-3 CMF,
+     primeOffre: [0.20, 0.40] APPROX marché}) ; flag `opaHostileEnCours` → offre sur le
+     flottant (cotée, `NOM_PART_FLOTTANT` exporté d'ipo.ts) ou les parts INVESTISSEUR ; prime
+     seedée `a5-opa-prime`, rafle mensuelle 15-35 % du gisement restant (`a5-opa`) dès le tour
+     suivant ; défenses : `rachatActionsDefense` (au prix d'offre, clampé tréso/gisement,
+     relution fondateur) et `chevalierBlanc` (réputation ≥ 4) ; abandon si le seuil devient
+     inatteignable (le rachat peut tuer l'offre) ; seuil franchi → gameOver
+     **`PERTE_CONTROLE_OPA`** (nouveau membre `CauseGameOver`, FinDeRun complété).
+  8. **Acte V** (`sim/acte.ts`) : `acteCourant` → 1-5 (effectif ≥ 1000 OU
+     `filialeEtrangerePresente` OU `bourse`), tirage d'événements avec `filialesEtrangeres`
+     RÉEL (l'entrée LIMITES du lot événements est levée).
+- **Tests : 1311 verts (+57, `tests/engine/sim/acte5.test.ts`)** — garde-fou actes I-IV (aucun
+  champ acte V sur 12 mois, décisions inertes hors gué), jalons d'acte, filiales étrangères
+  (création exacte, conversion au cours seedé borné, choc ×0,5 exact, embargo, croissance,
+  refus), retenues (droit commun crédit plein, mère-fille butoir, imputation bascule, FR
+  intact au libellé près), Pilier 2 (top-up 600 k€ = T20 en situation, échéance décaissée,
+  TEI ≥ 15 % nul, sous seuil silencieux, contrôle blanc), CBAM (delta exact sur cumul, ×2 à
+  la fin des quotas, saas jamais, atelier hors acte V jamais), PT (assiette exacte, bornes
+  respectées, FR jamais, redressement 2 pays exact, contrôle blanc, tirage a5-pt déterministe
+  20 seeds), IPO (2 refus, succès complet, flottant non conforme, cotation anniversaire),
+  profit warning (4 branches), OPA (ouverture/prime bornée, rafle Σ=1, PERTE_CONTROLE_OPA,
+  échec seuil inatteignable, chevalier 2 branches, rachat, non cotée 2 cas), scénario intégré
+  12 tours (US → dividende+retenue+crédit → Pilier 2 bascule → contrôle PT → IPO → profit
+  warning → OPA repoussée) avec réconciliation tréso EXACTE chaînée, zéro NaN/Infinity,
+  déterminisme octet à octet 2 runs. Typecheck, audit-legal, build verts ; goldens T1-T22
+  intouchés.
+- **LIMITES.md** : section « Intégration acte V (P6) » (EUR de référence sans réévaluation du
+  stock, rendement greenfield, TEI au taux réduit local, CBAM rétroactif au changement de
+  part, assiette PT sans prescription, comptes certifiés dérivés, relution fondateur,
+  `groupeRequis` toujours hors tirage — préexistant, rupture de seed à assumer plus tard).
+- **Reste pour clore P6** : worker Comlink turnResolver + bench < 200 ms/tour en CI (les 12
+  tours du scénario acte V se résolvent en ~5 ms aujourd'hui), UI acte V (carte du monde,
+  dépêches AMF — da-ui), `/simulate` actes III-V.
+
+### P6 — UI acte V (da-ui) — 2026-07-10
+
+- **Onglet « Monde »** (`Cockpit.tsx`) : visible dès une filiale étrangère OU la cotation
+  (prédicats moteur `filialeEtrangerePresente` / `etat.bourse`), quatrième onglet de la
+  tablist accessible existante. Les 5 décisions acte V (`creerFilialeEtrangere`,
+  `entrerEnBourse`, `reponseProfitWarning`, `rachatActionsDefense`, `chevalierBlanc`)
+  s'empilent dans le parapheur de direction existant (récapitulatif, annulables) et partent
+  fusionnées dans les `DecisionsMensuelles` à la clôture — l'UI ne calcule rien (R1/R2).
+- **`CarteMonde.tsx`** : carte du monde en GRILLE DE VIGNETTES-PAYS stylées Cerfa (parti pris
+  DA documenté — dégrade en liste sous 640 px), FR en tête (siège). Par pays : plaque code +
+  nom, TEI local et retenue à la source conventionnelle lus dans `COUNTRIES_2026` (les taux
+  que le turnResolver applique), cours du mois porté par l'état (fork `a5-fx`), CA converti
+  via les fonctions PURES fx.ts + `facteurChocChange`, badges EMBARGO / CHOC DE CHANGE
+  (`embargoActif`, moteur). Flux intragroupe (fees/dividendes) et retenue du dernier
+  dividende : lignes et alertes du DERNIER RAPPORT reprises telles quelles, flèches vers la
+  holding.
+- **`CarteBourse.tsx`** : non cotée — conditions d'admission depuis `GROWTH_2026` + exercices
+  certifiés dérivés de l'historique (même convention que le moteur), modale « Entrer en
+  bourse » avec éligibilité `eligibleIPO` (moteur, motifs affichés) et PRÉVIZ `structurerIPO`
+  sur COPIE `structuredClone` (pattern CapTableVue, non-mutation testée) ; cotée — flottant,
+  frais annuels de cotation (fourchette de la donnée, mois anniversaire), valorisation
+  indicative (fonctions moteur sur la consolidation du rapport), et décision de PROFIT
+  WARNING (communiquer/taire, conséquences qualitatives miroirs des alertes moteur, délai de
+  silence affiché). Rendue dans Monde dès qu'il existe, sinon dans Groupe (point d'entrée).
+- **`BanniereOPA.tsx`** : bannière boss au-dessus des onglets pendant toute l'offre — jauge
+  `role="meter"` des titres acquis contre `GROWTH_2026.opa.seuilControle`, prime de l'état,
+  alertes OPA du rapport verbatim, défenses bornées (rachat au prix d'offre → décision,
+  chevalier blanc gé sur la réputation minimale — le moteur re-vérifie).
+- **`ReglementationMondiale.tsx`** : Pilier 2 (assujettissement via `assujettiPilier2` ×
+  `caAnnuelConsolideApproche` moteur, seuil/TEI minimum de la donnée, `topUpPilier2Du` tel
+  quel), CBAM (cumuls d'état + ligne du rapport), prix de transfert (bornes « services » de
+  la donnée, obligation documentaire moteur, `assiettePrixTransfert` par pays, redressements
+  en alertes verbatim).
+- **`ImplantationEtrangere.tsx`** : fiche-pays complète depuis `COUNTRIES_2026` (coût
+  d'implantation, indice salarial, croissance, risque, fiscalité), embargo bloquant
+  (moteur), décision `creerFilialeEtrangere` — dans Monde, ou dans Groupe tant que l'onglet
+  Monde n'existe pas (résout l'amorçage : la première filiale étrangère OUVRE l'onglet).
+- **Tests : 1331 verts (+20, `tests/ui/acte5.test.tsx`)** — gating de l'onglet (absent acte
+  IV, présent par filiale étrangère OU cotation), vignette pays (TEI/retenue/cours/CA
+  converti recalculés dans le test par les mêmes fonctions moteur), badges embargo/choc,
+  flux intragroupe du rapport tels quels, implantation (fiche DE depuis la donnée, décision
+  émise, embargo désactivant, annulation), bourse (conditions de la donnée, préviz IPO fidèle
+  à `structurerIPO` et SANS MUTATION — même référence + octet à octet —, décision
+  `entrerEnBourse`, motif d'inéligibilité moteur, profit warning 2 réponses + annulation),
+  OPA (jauge au seuil de la donnée, alertes verbatim, `rachatActionsDefense`,
+  `chevalierBlanc` gé par la réputation), conformité mondiale (top-up/CBAM/assiette PT tels
+  quels, états hors champ). Typecheck, audit-legal et build verts ; goldens intouchés (aucun
+  fichier moteur modifié).
+- **LIMITES.md** : section « UI acte V (P6) » — parti pris vignettes, miroir du facteur de
+  conversion, libellés pivots dupliqués, valorisation IPO indicative (annualisation ×12
+  d'affichage), constantes de design dupliquées (délai profit warning, réputation chevalier),
+  placements Bourse/implantation, clamps d'affichage.
+- Reste pour clore P6 (inchangé) : worker Comlink + bench < 200 ms/tour en CI, `/simulate`
+  actes III-V.
+
+### P6 — worker Comlink + bench R9 en CI (lead-dev) — 2026-07-10
+
+- **`src/workers/turnWorker.ts` (nouveau)** : `resoudreTour` exposé via Comlink (dep déjà
+  présente) — le worker n'a AUCUNE logique propre, il expose la MÊME fonction pure que le
+  fallback (chemin de calcul UNIQUE, R5/R6) ; état/décisions/rapport traversent postMessage
+  par clonage structuré (types 100 % JSON, contrainte déjà tenue par les saves). Vite le
+  bundle en chunk séparé (`turnWorker-*.js`, ~337 kB : moteur + données hors thread UI).
+- **`gameStore.finDuMois`** : passe par le worker quand `Worker` existe (navigateur),
+  fallback STRICTEMENT synchrone sinon (jsdom, tsx headless, SSR — l'état est posé avant le
+  retour de la promesse : les tests d'intégration existants passent SANS modification).
+  Nouveau flag `clotureEnCours` (spinner « Clôture en cours… » + `aria-busy` sur le bouton
+  FIN DU MOIS, ré-entrance ignorée pendant le calcul) ; échec du worker → repli synchrone
+  définitif (fonction pure : même tour, même résultat) ; tour orphelin abandonné si la partie
+  change pendant le calcul (accueil/chargement/import) ; les buffers de réponses/signatures ne
+  sont plus vidés en bloc mais purgés des seules entrées CONSOMMÉES (une saisie arrivée
+  pendant le calcul asynchrone survit à la clôture).
+- **`scripts/bench.ts` + script npm `bench`** : empire acte V monté par de vrais tours
+  (8 filiales étrangères — les 9 pays hors FR —, IPO réelle, 1 200 ETP en pools R9,
+  trésorerie de bench, historique CAC injecté aux conventions des tests d'intégration),
+  60 clôtures mesurées une à une avec fees + dividende tournants (retenues, PT, change à
+  chaque tour) ; sortie médiane/p95/max, **exit 1 si médiane ≥ 200 ms/tour**. Mesuré :
+  **médiane 1,80 ms/tour, p95 3,37 ms, max 4,22 ms** — marge ×110 sur le budget R9.
+- **CI** : job `bench` ajouté à `ci.yml` (porte de la definition of done), `deploy` gué sur
+  `[check, bench]`.
+- **Tests : 1332 verts (+1, `tests/scripts/bench.test.ts`)** — fumée du bench (montage
+  valide, 60 tours, aucune borne de durée : le runner de tests n'est pas un banc de mesure)
+  qui met aussi `scripts/bench.ts` sous `tsc --noEmit`. Typecheck, audit-legal, build verts ;
+  goldens T1-T22 intouchés (aucun fichier moteur modifié).
+- **LIMITES.md** : section « Worker de clôture & bench R9 (P6) » (chemin unique, repli
+  définitif, ré-entrance ignorée, conventions de montage du bench, porte sur la seule médiane).
+
+### P6 — revue acte V : 2 findings MAJEURS corrigés (lead-dev) — 2026-07-10
+
+- **Exploit IPO fermé (R2 — espace d'actions borné par le moteur)** : `entrerEnBourse.montantLeve`
+  n'avait aucune borne haute — un montant arbitraire (voire une valorisation pré-IPO nulle)
+  donnait un flottant ≈ 100 % « conforme » Euronext et créditait la trésorerie sans limite
+  (score V1 assis sur la tréso : partie cassable en un clic). Correctif moteur :
+  `DILUTION_IPO_MAX` (0,49) exporté d'`equity.ts`, nouveau `montantLeveMaxIPO` pur dans
+  `ipo.ts` (m ≤ valoIntro × d/(1−d), mêmes conventions de décote que `structurerIPO`), clamp
+  dans le turnResolver avec alerte « Placement réduit » ; plaçable < ticket minimal ⇒ refus.
+  Même trou fermé côté `leveeDeFonds` : le stade IPO (ticket [10 M€, +∞) via
+  `stadePourMontant`) est refusé au guichet privé avec renvoi vers `entrerEnBourse` —
+  [10-50 M€] reste servi par SERIE_BC comme avant (aucun run existant touché).
+- **Double peine fiscale des fees étrangers supprimée** : la boucle du contrôle annuel
+  `a4-fees-controle` réintégrait AUSSI les filiales étrangères (rappel à l'IS FRANÇAIS +
+  gonflement de leur IS LOCAL à la même bascule + redressement PT sur l'assiette cumulée :
+  2 à 3 sanctions sur le même euro). Filtre `pays === FR` dans la boucle, APRÈS le tirage
+  (fork nommé consommé une fois par bascule : R6 intact, actes I-IV identiques à l'octet —
+  aucune filiale étrangère n'y existe). Canal unique des fees étrangers : le contrôle PT.
+- **`scripts/bench.ts` recalibré** : le montage de l'empire exploitait précisément le bug
+  IPO (introduction à valorisation nulle, flottant 100 %) — `caN1PreIPO` 50 M€ +
+  `montantIPO` 60 M€ pour un flottant ≈ 28 % dans [min Euronext, 0,49] ; médiane inchangée.
+- **Tests : 1336 verts (+4, `tests/engine/sim/acte5.test.ts` → 61)** — montant délirant
+  10 Md€ ⇒ clamp exact à `DILUTION_IPO_MAX` et fondateur > 50 % ; EBITDA ≤ 0 ⇒ refus
+  « ne peut absorber » sans flux ; `leveeDeFonds` 100 M€ refusée / 50 M€ (borne SERIE_BC)
+  passée ; contrôle fees seed 77 avec filiale US surfacturée ⇒ aucune réintégration AAG,
+  IS local sur résultat non gonflé, assiette PT toujours nourrie. Fixture `partiePreIPO`
+  recalibrée (EBITDA filiale 700 k€/mois : les 50 M€ du test nominal passent sans clamp).
+  Typecheck, audit-legal verts ; goldens T1-T22 intouchés.
+- **LIMITES.md** : section « Intégration acte V » enrichie (profondeur de marché IPO,
+  exclusion du stade IPO des levées privées, préviz UI non clampée, exclusion des filiales
+  étrangères du contrôle AAG + nuance du tirage blanc via `risqueRedressementFees`).
+
+### P6 — intégration acte V + QA finale — 2026-07-10
+
+- **Suite complète : 1354 verts / 0 rouge** (97 fichiers) ; typecheck, audit-legal, build et
+  bench verts. Aucun bug moteur détecté sur les livraisons P6 — zéro correctif `src/engine` ;
+  goldens T1-T22 intouchés.
+- **Critère de sortie « ACTE V JOUABLE » vérifié** : nouveau
+  `tests/integration/acte5.test.ts` (+18 tests), piloté UNIQUEMENT via
+  `useGameStore.getState()` — partie EMPIRE (saas-b2b, seed 20260712) montée à l'acte III
+  (60 ETP en pools) puis acte IV (`creerHolding` + filiale FR de convention) et hissée en
+  acte V par `creerFilialeEtrangere` (US : dotation 10 M€ + implantation décaissées à l'euro,
+  acte 5 constaté), 18 clôtures sur DEUX bascules d'année : dividende étranger (retenue US
+  5 % exacte, net encaissé, crédit conventionnel 5 000 € exact) → bascule 2026→2027 (crédit
+  imputé sur un IS vérifié à l'euro via exercice bénéficiaire forcé, Pilier 2 ABSENT sous le
+  seuil — champ et alerte) → filiale PL + IPO refusée (ticket minimal) puis réalisée (70 M€
+  bruts encaissés SANS clamp, frais au milieu de fourchette, flottant ≈ 39 % conforme
+  Euronext, Σ des parts = 1) → profit warning COMMUNIQUER (flag consommé, demande refroidie)
+  → OPA hostile boss (prime bornée, rafle au tour suivant, défense par rachat d'actions
+  décaissé + relution du fondateur PUIS chevalier blanc → offre REPOUSSÉE, la partie SURVIT)
+  → bascule 2027→2028 assujettie Pilier 2 (top-up 600 000 € = golden T20 en situation,
+  décaissé au tour suivant en échéance fiscale). Réconciliation tréso EXACTE et chaînée sur
+  les 18 tours (aucun patch de trésorerie de la mère), zéro NaN/Infinity (état + rapports),
+  déterminisme octet à octet (2 runs, R6 à travers le store). En marge : OPA SANS défense →
+  `PERTE_CONTROLE_OPA` et écran FIN à la bonne cause (distincte de PERTE_CONTROLE_FONDS) ;
+  sauvegarde P5bis (aucun champ acte V) migrée proprement par `importerJSON` (état octet à
+  octet au chargement, un tour rejoué sans champ fantôme ni pénalité, décision acte V hors
+  gué inerte sur la partie migrée).
+- **Bench R9 relancé** : médiane **1,43 ms/tour**, p95 3,50 ms, max 4,22 ms (60 clôtures,
+  8 filiales étrangères, cotée, 1 200 ETP) — marge ×140 sur le budget < 200 ms/tour.
+- **Couverture moteur : 97,34 % lignes / 100 % fonctions / 92,58 % branches** (`src/engine/`,
+  mesure @vitest/coverage-v8 à la volée, non ajoutée aux deps) — seuil ≥ 90 % tenu.
+- **R6/hygiène re-vérifiés** : zéro `Math.random`/`Date.now` dans `src/engine` + `src/data` +
+  `src/workers` (hors commentaire d'interdiction de rng.ts) ; les 4 forks `a5-*` (fx, pt,
+  opa-prime, opa) tous gués sur l'acte V (filiale étrangère présente / assiette PT non vide
+  en court-circuit / flags d'événements acte V) ; zéro TODO/FIXME/placeholder de contenu
+  dans `src/` et `scripts/`.
+- **LIMITES.md** : périmètre du test « ACTE V JOUABLE » ajouté à la section « Intégration
+  acte V » (matelas de trésorerie de test, filiale FR de convention, exercices forcés VIA
+  L'ÉTAT, réputation reposée avant le chevalier blanc).
+
+## Prochaine étape : P7 (couche IA — intégration UI : clés localStorage, jauge, cockpit)
+
+Reste noté au passage de P5/P6 : anomalie d'équilibrage `marketplace-services` (P9), politique
+d'embauche du bot headless, `/simulate` actes III-V (P9 — le worker Comlink et le bench CI
+sont livrés), décision de cession des titres apportés (déchéance 150-0 B ter — lot cession),
+événements `groupeRequis` hors tirage (rupture de seed à assumer en P8/P9), bump recharts fait
 en P3. Nouveaux docs de conception présents dans l'arbre : `docs/PEDAGOGIE.md` (règle R-P
-ajoutée à CLAUDE.md) et `docs/GUICHET-REEL.md` — à intégrer au séquencement P6+.
+ajoutée à CLAUDE.md) et `docs/GUICHET-REEL.md` — à intégrer au séquencement P7+.

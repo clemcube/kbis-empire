@@ -4,9 +4,17 @@
 // Le store TRANSPORTE les résultats du moteur, il ne calcule jamais un montant légal (R1/R2).
 
 import { create } from 'zustand'
+import { wrap } from 'comlink'
+import type { Remote } from 'comlink'
 import { creerPartie } from '../engine/sim/init'
 import { resoudreTour } from '../engine/sim/turnResolver'
-import type { DecisionsMensuelles, EtatPartie, RapportMensuel } from '../engine/sim/state'
+import type {
+  DecisionsMensuelles,
+  EtatPartie,
+  RapportMensuel,
+  ResultatTour,
+} from '../engine/sim/state'
+import type { TurnWorkerApi } from '../workers/turnWorker'
 import {
   charger as chargerSlot,
   deserialiser,
@@ -19,6 +27,44 @@ export type Ecran = 'ACCUEIL' | 'CREATION' | 'COCKPIT' | 'FIN'
 
 /** Durée d'un run SPRINT (design) : la partie s'achève une fois le 60e mois résolu. */
 const DUREE_SPRINT_MOIS = 60
+
+// ————— P6 (R9) — worker de clôture —————
+// Quand l'environnement expose `Worker` (navigateur), resoudreTour tourne dans un Web Worker
+// via Comlink : le thread UI reste fluide à l'acte V. Partout ailleurs — tests jsdom, tsx
+// headless, SSR — le MÊME `resoudreTour` importé ci-dessus est appelé en direct et de façon
+// SYNCHRONE (l'état est posé avant le retour de la promesse). Un seul chemin de calcul (R6) :
+// le worker ne fait que déplacer l'appel de thread.
+let turnWorker: Remote<TurnWorkerApi> | null = null
+let workerIndisponible = false
+
+function obtenirTurnWorker(): Remote<TurnWorkerApi> | null {
+  if (workerIndisponible || typeof Worker !== 'function') return null
+  if (turnWorker === null) {
+    try {
+      turnWorker = wrap<TurnWorkerApi>(
+        new Worker(new URL('../workers/turnWorker.ts', import.meta.url), { type: 'module' }),
+      )
+    } catch (erreur: unknown) {
+      console.warn('Worker de clôture indisponible — repli sur le calcul synchrone.', erreur)
+      workerIndisponible = true
+      return null
+    }
+  }
+  return turnWorker
+}
+
+/** Retire d'un buffer les entrées déjà consommées par la clôture : pendant le calcul
+ *  asynchrone du worker, le joueur peut encore répondre à un pli — sa saisie survit au set. */
+function sansClesConsommees(
+  buffer: Record<string, number>,
+  consommees: Record<string, number>,
+): Record<string, number> {
+  const reste: Record<string, number> = {}
+  for (const [cle, valeur] of Object.entries(buffer)) {
+    if (!(cle in consommees)) reste[cle] = valeur
+  }
+  return reste
+}
 /** Marqueurs d'identifiants d'événements de contrôle (ctrl-urssaf, ctrl-fiscal, controle-hygiene…). */
 const MARQUEURS_CONTROLE = ['ctrl', 'controle'] as const
 
@@ -36,6 +82,10 @@ export interface GameStore {
   /** P5bis — buffer des signatures du parapheur déclaratif (declarationId → montant signé,
    *  clampé par le MOTEUR), même patron que reponsesEnAttente : fusionné à finDuMois, vidé après. */
   signaturesEnAttente: Record<string, number>
+  /** P6 — clôture en cours dans le worker (chemin asynchrone uniquement) : l'UI affiche son
+   *  état d'attente et finDuMois ignore toute ré-entrance tant que le tour n'est pas résolu.
+   *  Toujours false sur le fallback synchrone (jsdom, headless). */
+  clotureEnCours: boolean
   allerA(ecran: Ecran): void
   nouvellePartie(config: Parameters<typeof creerPartie>[0]): void
   finDuMois(decisions: DecisionsMensuelles): Promise<void>
@@ -75,6 +125,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   chargementSlots: [],
   reponsesEnAttente: {},
   signaturesEnAttente: {},
+  clotureEnCours: false,
 
   allerA(ecran) {
     set({ ecran })
@@ -92,30 +143,61 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   },
 
   async finDuMois(decisions) {
-    const { etat, reponsesEnAttente, signaturesEnAttente } = get()
+    const { etat, reponsesEnAttente, signaturesEnAttente, clotureEnCours } = get()
     if (etat === null) {
       throw new Error('Aucune partie en cours : impossible de clôturer le mois.')
     }
+    // Ré-entrance (chemin worker asynchrone uniquement) : une clôture à la fois — le clic
+    // impatient pendant le calcul est ignoré, l'état de référence reste celui du tour en cours.
+    if (clotureEnCours) return
     // Le buffer est fusionné dans les décisions (une réponse explicite passée à finDuMois
-    // prime sur le buffer), puis vidé — la file d'attente du moteur se vide chaque tour.
-    const { etat: suivant, rapport } = resoudreTour(etat, {
+    // prime sur le buffer), puis purgé des entrées consommées — la file du moteur se vide
+    // chaque tour, sans perdre une saisie arrivée PENDANT le calcul asynchrone.
+    const reponsesConsommees = { ...reponsesEnAttente, ...decisions.reponsesEvenements }
+    const signaturesConsommees = { ...signaturesEnAttente, ...decisions.declarationsSignees }
+    const decisionsFusionnees: DecisionsMensuelles = {
       ...decisions,
-      reponsesEvenements: { ...reponsesEnAttente, ...decisions.reponsesEvenements },
-      declarationsSignees: { ...signaturesEnAttente, ...decisions.declarationsSignees },
-    })
+      reponsesEvenements: reponsesConsommees,
+      declarationsSignees: signaturesConsommees,
+    }
+    const worker = obtenirTurnWorker()
+    let resultat: ResultatTour
+    if (worker === null) {
+      // Fallback synchrone (jsdom, headless, SSR) : l'état est posé AVANT le retour de la
+      // promesse — les appels non attendus des tests voient le tour résolu immédiatement.
+      resultat = resoudreTour(etat, decisionsFusionnees)
+    } else {
+      set({ clotureEnCours: true })
+      try {
+        resultat = await worker.resoudreTour(etat, decisionsFusionnees)
+      } catch (erreur: unknown) {
+        // Worker cassé (chargement, message…) : on le condamne et on recalcule en direct —
+        // resoudreTour est pure (R6), rejouer le même tour donne le même résultat. Une erreur
+        // légitime du moteur se reproduit à l'identique et se propage comme avant.
+        console.warn('Échec du worker de clôture — repli synchrone définitif.', erreur)
+        workerIndisponible = true
+        resultat = resoudreTour(etat, decisionsFusionnees)
+      } finally {
+        set({ clotureEnCours: false })
+      }
+    }
+    // La partie a changé PENDANT le calcul asynchrone (retour accueil, chargement d'un slot,
+    // import JSON) : le tour résolu est orphelin — on l'abandonne sans toucher l'état.
+    if (get().etat !== etat) return
+    const { etat: suivant, rapport } = resultat
     const tamponEnCours = contientControle(rapport)
       ? 'REDRESSÉ'
       : (decisions.embauches?.length ?? 0) > 0
         ? 'EMBAUCHÉ'
         : 'PAYÉ'
-    set({
+    set((state) => ({
       etat: suivant,
       dernierRapport: rapport,
       tamponEnCours,
-      reponsesEnAttente: {},
-      signaturesEnAttente: {},
+      reponsesEnAttente: sansClesConsommees(state.reponsesEnAttente, reponsesConsommees),
+      signaturesEnAttente: sansClesConsommees(state.signaturesEnAttente, signaturesConsommees),
       ...(partieTerminee(suivant) ? { ecran: 'FIN' as const } : {}),
-    })
+    }))
     // Autosave : jamais bloquant pour la partie — un échec est logué, pas propagé.
     await sauvegarderSlot('autosave', suivant).catch((erreur: unknown) => {
       console.warn('Sauvegarde automatique impossible — la partie continue sans filet.', erreur)

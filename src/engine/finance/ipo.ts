@@ -4,13 +4,15 @@
 // les conventions de equity.ts (pct en fraction de 1, Σ pct = 1 après opération).
 
 import { GROWTH_2026 } from '../../data/growth2026'
-import { leveeDeFonds } from './equity'
+import { DILUTION_IPO_MAX, leveeDeFonds } from './equity'
 import type { CapTable } from './equity'
 
 const IPO = GROWTH_2026.financement.ipo
 
-// DESIGN — nom de la part de marché créée à l'introduction dans la cap table.
-const NOM_FLOTTANT = 'Marché (flottant)'
+// DESIGN — nom de la part de marché créée à l'introduction dans la cap table (exporté :
+// l'intégrateur P6 identifie le flottant pour l'OPA hostile et l'affichage).
+export const NOM_PART_FLOTTANT = 'Marché (flottant)'
+const NOM_FLOTTANT = NOM_PART_FLOTTANT
 
 export type MarcheCotation = 'EURONEXT' | 'EURONEXT_GROWTH'
 
@@ -68,6 +70,25 @@ export interface StructurerIPOResultat {
   flottantConforme: boolean
 }
 
+/** Décote d'introduction effective : clampée aux bornes GROWTH_2026, défaut milieu de fourchette. */
+function decoteEffective(decote?: number): number {
+  const [decoteMin, decoteMax] = IPO.decoteIntroduction
+  return Math.min(Math.max(decote ?? (decoteMin + decoteMax) / 2, decoteMin), decoteMax)
+}
+
+/**
+ * Profondeur de marché de l'introduction (borne R2 du moteur) : montant maximal plaçable pour
+ * que le flottant — actions nouvelles uniquement, en primaire pur — reste sous la dilution IPO
+ * maximale de design (DILUTION_IPO_MAX, equity.ts : le fondateur ne cède jamais la majorité à
+ * l'introduction). flottant = m / (valoIntro + m) ≤ d ⇔ m ≤ valoIntro × d / (1 − d).
+ * Mêmes conventions de décote que structurerIPO.
+ */
+export function montantLeveMaxIPO(input: { valorisationPreIPO: number; decote?: number }): number {
+  const valorisationIntroduction =
+    Math.max(0, input.valorisationPreIPO) * (1 - decoteEffective(input.decote))
+  return (valorisationIntroduction * DILUTION_IPO_MAX) / (1 - DILUTION_IPO_MAX)
+}
+
 /**
  * Structure l'introduction en bourse : la juste valeur pré-money subit la décote
  * d'introduction (l'IPO se vend sous sa valeur pour garantir le placement), puis
@@ -79,11 +100,7 @@ export interface StructurerIPOResultat {
  * décote s'applique à la pré-money entière. Voir LIMITES.md.
  */
 export function structurerIPO(input: StructurerIPOInput): StructurerIPOResultat {
-  const [decoteMin, decoteMax] = IPO.decoteIntroduction
-  const decoteAppliquee = Math.min(
-    Math.max(input.decote ?? (decoteMin + decoteMax) / 2, decoteMin),
-    decoteMax,
-  )
+  const decoteAppliquee = decoteEffective(input.decote)
   const valorisationIntroduction = Math.max(0, input.valorisationPreIPO) * (1 - decoteAppliquee)
 
   const levee = leveeDeFonds({

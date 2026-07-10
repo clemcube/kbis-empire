@@ -28,8 +28,9 @@ const STADE_PREMIER_BOARD_SEAT: StadeFinancement = 'SERIE_A'
 const VALO_FALLBACK_MULTIPLE_CA: readonly [number, number] = [1, 3]
 
 // APPROX — dilution maximale de DESIGN à l'IPO (GROWTH_2026 ne fixe que le flottant minimal) :
-// le fondateur du jeu ne cède jamais la majorité lors de l'introduction.
-const DILUTION_IPO_MAX = 0.49
+// le fondateur du jeu ne cède jamais la majorité lors de l'introduction. Exportée : c'est la
+// borne R2 du moteur sur le montant plaçable (montantLeveMaxIPO, engine/finance/ipo).
+export const DILUTION_IPO_MAX = 0.49
 
 export interface PartCapital {
   id: string

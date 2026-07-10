@@ -13,6 +13,8 @@
 
 import { LEGAL_FR_2026 } from '../../data/legalFR2026'
 import { GROWTH_2026 } from '../../data/growth2026'
+import { COUNTRIES_2026, FX_2026, INTL_2026 } from '../../data/countries2026'
+import type { CodeDevise, CodePays } from '../../data/countries2026'
 import { ARCHETYPES, DIFFICULTES, SIM_DESIGN } from '../../data/archetypes'
 import { EVENTS_TOUS } from '../../data/events'
 import { GUICHET_DESIGN } from '../../data/guichetDesign'
@@ -45,6 +47,8 @@ import { avancerPret, creerPret, evaluerDemandePret } from '../finance/loans'
 import { calculerBFR } from '../finance/bfr'
 import {
   appliquerEffets,
+  embargoActif,
+  facteurChocChange,
   facteurGuerreDesPrix,
   multiplicateurActif,
   purgerEffetsExpires,
@@ -102,7 +106,14 @@ import {
   resoudreRedressement,
   sanctionDirigeantEncourue,
 } from '../legal/collectiveProcedures'
-import { acteCourant, caAnnuelConsolideApproche, effectifTotal } from './acte'
+import { coursDepart, depuisEuros, devisePays, versEuros } from '../intl/fx'
+import { retenueSource } from '../intl/withholding'
+import { assujettiPilier2, topUpGroupe } from '../intl/pillar2'
+import type { TopUpGroupeInput } from '../intl/pillar2'
+import { coutCBAM } from '../intl/cbam'
+import { documentationPrixTransfertRequise, ecartPleineConcurrence } from '../intl/transferPricing'
+import { eligibleIPO, montantLeveMaxIPO, structurerIPO, NOM_PART_FLOTTANT } from '../finance/ipo'
+import { acteCourant, caAnnuelConsolideApproche, effectifTotal, filialeEtrangerePresente } from './acte'
 import type { CategorieFranchiseTVA } from '../types'
 import type {
   DecisionsMensuelles,
@@ -244,6 +255,60 @@ const ID_MERE_CONSOLIDATION = 'mere'
 const SANCTION_LEGALITE_DECLARATION_TARDIVE = 5
 /** Libellé pivot de l'échéance mensuelle du plan de continuation (issue du RJ). */
 const LIBELLE_PLAN_APUREMENT = 'Plan de continuation — apurement du passif'
+
+// ————————————————————————— Constantes de DESIGN acte V (P6) —————————————————————————
+
+/** Convention du projet (pas une valeur légale) : pays domestique — une filiale sans champ
+ * `pays` est française, ses flux ne se convertissent jamais. */
+const PAYS_DOMESTIQUE: CodePays = 'FR'
+/** Marche aléatoire des cours EUR/devise (fork a5-fx) : pas mensuel = volatilité de la donnée
+ * (FX_2026.volatiliteMensuelle), cours borné à ±20 % du cours de départ — DESIGN : le change
+ * du jeu bouscule les marges sans jamais les anéantir (les chocs événementiels s'y ajoutent). */
+const FX_DEVIATION_MAX = 0.2
+/** Filiale étrangère greenfield (DESIGN) : EBITDA mensuel initial = capital de dotation ×
+ * rendement × (100 / indice de coût salarial du pays) — charges et salaires locaux sont
+ * absorbés dans ce rendement (R9 : agrégats, pas de simulation de marché par filiale). */
+const FILIALE_ETRANGERE_RENDEMENT_MENSUEL = 0.015
+/** Archétypes importateurs de produits couverts par le CBAM (heuristique secteur, DESIGN) :
+ * part des coûts variables importée en produit couvert et prix d'achat de la tonne — les
+ * intensités carbone et le prix du carbone viennent d'INTL_2026.cbam (R1). */
+const CBAM_IMPORTATEURS: Record<
+  string,
+  { produit: string; partCoutsVariables: number; prixTonneImportee: number }
+> = {
+  'atelier-laser': { produit: 'acier', partCoutsVariables: 0.6, prixTonneImportee: 900 },
+  plombier: { produit: 'acier', partCoutsVariables: 0.3, prixTonneImportee: 1_200 },
+  greentech: { produit: 'aluminium', partCoutsVariables: 0.4, prixTonneImportee: 2_600 },
+}
+/** APPROX — part des émissions couverte par des quotas gratuits pendant la transition CBAM
+ * (phase-out 2026-2034) ; tombe à la valeur de la donnée (INTL_2026.cbam, 0 = tout payant)
+ * une fois l'événement de fin des quotas gratuits tiré. */
+const CBAM_PART_QUOTAS_TRANSITION = 0.5
+const ID_EVENEMENT_FIN_QUOTAS_CBAM = 'cbam-fin-quotas-gratuits'
+/** Probabilité ANNUELLE (bascule d'année, fork a5-pt) d'un contrôle des prix de transfert
+ * quand la documentation est requise (INTL_2026.prixTransfert) et qu'un écart existe — le
+ * flag événementiel CONTROLE_PRIX_TRANSFERT force le contrôle à la clôture du tour (design). */
+const PT_PROBA_CONTROLE_ANNUELLE = 0.2
+/** Profit warning (société cotée) : mois de silence tolérés avant que le silence vaille
+ * « taire » (design, pattern NAO) ; effets bornés des deux réponses. */
+const PW_MOIS_INACTION_MAX = 2
+const PW_COMMUNIQUER_DEMANDE_FACTEUR = 0.95
+const PW_COMMUNIQUER_DEMANDE_MOIS = 3
+const PW_COMMUNIQUER_LEGALITE = 2
+const PW_TAIRE_REPUTATION = -0.3
+const PW_TAIRE_LEGALITE = -8
+/** OPA hostile (boss acte V, design) : fraction du gisement (flottant / parts des fonds)
+ * raflée chaque mois par l'initiateur (fork a5-opa), réputation minimale pour trouver un
+ * chevalier blanc, noms des parts au tour de table. */
+const OPA_RAFLE_MENSUELLE_MIN = 0.15
+const OPA_RAFLE_MENSUELLE_MAX = 0.35
+const OPA_REPUTATION_CHEVALIER_BLANC = 4
+const NOM_INITIATEUR_OPA = 'Initiateur OPA (concurrent)'
+const NOM_CHEVALIER_BLANC = 'Chevalier blanc'
+/** Libellés pivots des flux acte V. */
+const LIBELLE_TOP_UP_PILIER2 = 'Impôt complémentaire Pilier 2 (imposition minimale mondiale)'
+const LIBELLE_COTATION = 'Frais annuels de cotation (Euronext, services titres, information réglementée)'
+const LIBELLE_HONORAIRES_CAC = 'Honoraires du commissaire aux comptes'
 
 function clamp(valeur: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, valeur))
@@ -392,11 +457,54 @@ function integrationCouvreExercice(groupe: GroupeEtat | undefined, annee: number
   return optionIntegration({ anneeOption: groupe.anneeOptionIF, anneeCourante: annee }).active
 }
 
-/** Flux du mois par filiale (EBITDA tiré, fees et dividende remontés) — pour la consolidation. */
+/** Flux du mois par filiale (EBITDA tiré, fees et dividende remontés) — pour la consolidation.
+ * P6 : montants en EUR — pour une filiale étrangère, DÉJÀ convertis au cours du mois ;
+ * caConverti = CA mensuel de reporting du mois (0 sous embargo). */
 interface FluxFilialeMois {
   ebitdaMensuel: number
   fees: number
   dividende: number
+  caConverti: number
+}
+
+// ————————————————————————— Helpers acte V (P6 — international, bourse, OPA) —————————————————————————
+
+/**
+ * Facteur de conversion du mois pour un pays : contre-valeur EUR d'un flux stocké en EUR de
+ * référence (cours de départ FX_2026), converti au cours seedé du mois, choc de change
+ * événementiel compris. Pays domestique (ou sans cours) : 1.
+ */
+function facteurConversionPays(e: EtatPartie, pays: CodePays): number {
+  if (pays === PAYS_DOMESTIQUE) return 1
+  const devise = devisePays(pays)
+  if (devise === 'EUR') return facteurChocChange(e, pays)
+  const cours = e.coursDevises?.[devise] ?? coursDepart(devise)
+  // 1 € de référence = coursDepart(devise) unités de devise ; sa contre-valeur au cours du
+  // mois vaut versEuros(...) — module fx.ts (golden T21), même convention de cotation.
+  return versEuros(depuisEuros(1, coursDepart(devise)), cours) * facteurChocChange(e, pays)
+}
+
+/** Années de comptes certifiés PRÉSENTABLES à l'AMF : nombre d'exercices où les honoraires du
+ * commissaire aux comptes ont été effectivement payés (dérivé de l'historique — aucun champ
+ * d'état, les runs antérieurs restent identiques à l'octet). */
+function anneesComptesCertifies(e: EtatPartie): number {
+  return e.historique.filter((rapport) =>
+    rapport.decaissements.some((l) => l.libelle === LIBELLE_HONORAIRES_CAC),
+  ).length
+}
+
+/** Parts de la cap table visées par une OPA hostile : le FLOTTANT si la société est cotée,
+ * sinon les parts des INVESTISSEURS (les fonds vendent au plus offrant) — l'initiateur et le
+ * chevalier blanc déjà entrés ne sont jamais re-visés (design). */
+function partsViseesOPA(e: EtatPartie): { id: string; pct: number }[] {
+  const parts = e.capTable?.parts ?? []
+  const visees =
+    e.bourse !== undefined
+      ? parts.filter((p) => p.nom === NOM_PART_FLOTTANT)
+      : parts.filter((p) => p.role === 'INVESTISSEUR')
+  return visees
+    .filter((p) => p.nom !== NOM_INITIATEUR_OPA && p.nom !== NOM_CHEVALIER_BLANC)
+    .map((p) => ({ id: p.id, pct: p.pct }))
 }
 
 function categorieFranchise(etat: EtatPartie): CategorieFranchiseTVA {
@@ -696,6 +804,16 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
         `Levée de fonds sans suite : aucun stade de financement ne correspond à un ticket de ` +
           `${Math.round(demandeLevee.montant)} €.`,
       )
+    } else if (stade === 'IPO') {
+      // R2 — le stade IPO est exclu du guichet des levées privées : au-delà du plafond série
+      // B/C, un ticket ne se place qu'en bourse (décision entrerEnBourse, où le moteur borne
+      // le montant à la profondeur de marché). Sans ce refus, un montant arbitraire tombait
+      // dans le ticket IPO [10 M€, +∞) et créditait la trésorerie sans borne.
+      alertes.push(
+        `Levée de fonds sans suite : un ticket de ${Math.round(demandeLevee.montant)} € dépasse ` +
+          `ce que les fonds privés savent souscrire — une augmentation de capital de cette ` +
+          `taille passe par une introduction en bourse (décision « Entrer en bourse »).`,
+      )
     } else {
       // APPROX — CA annuel de référence de la valorisation : dernier exercice clos, à défaut
       // le cumul de l'année en cours.
@@ -719,6 +837,146 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
           `${Math.round(preMoney)} € pré-money — les nouveaux investisseurs prennent ` +
           `${(levee.pctNouveauxInvestisseurs * 100).toFixed(1)} % du capital.`,
       )
+    }
+  }
+
+  // ————— ACTE V (P6) : introduction en bourse —————
+  // Décision whitelistée entrerEnBourse : éligibilité (montant minimal + historique de comptes
+  // certifiés, GROWTH_2026.financement.ipo), puis structurerIPO (décote, flottant, produit net,
+  // dilution Σ = 1). DESIGN : réservée à l'acte IV+ (une introduction se prépare en groupe
+  // structuré) ; le flottant sous le minimum Euronext fait échouer le placement (rien ne se
+  // passe). La cotation fait entrer la partie en acte V (sim/acte.ts).
+  if (decisions.entrerEnBourse !== undefined && e.bourse === undefined && acteCourant(e) >= 4) {
+    const montantLeve = Math.max(0, decisions.entrerEnBourse.montantLeve)
+    const eligibilite = eligibleIPO({
+      montantVise: montantLeve,
+      anneesComptesCertifies: anneesComptesCertifies(e),
+    })
+    if (!eligibilite.eligible) {
+      const motifs = eligibilite.motifs
+        .map((m) =>
+          m === 'MONTANT_INSUFFISANT'
+            ? `augmentation de capital sous le ticket minimal (${Math.round(GROWTH_2026.financement.ipo.montantMin)} €)`
+            : `moins de ${GROWTH_2026.financement.ipo.anneesComptesCertifiesMin} exercices de comptes certifiés par un commissaire aux comptes`,
+        )
+        .join(' ; ')
+      alertes.push(`Projet d'introduction en bourse écarté par les banques du syndicat : ${motifs}.`)
+    } else {
+      // APPROX — juste valeur pré-IPO : EBITDA consolidé approché × multiple sectoriel
+      // (mêmes conventions que les valorisations M&A de l'acte IV).
+      const valorisationPreIPO = valorisationSimple({
+        ebitdaAnnuel: ebitdaAnnuelConsolide(e, moisCouvertsCaAnnee(e, 'DECISIONS')),
+        multiple: multiplesSectoriels(e.entreprise.archetypeId),
+      })
+      // R2 — profondeur de marché : le moteur clampe le placement pour que le flottant reste
+      // sous la dilution IPO maximale de design (DILUTION_IPO_MAX — le fondateur ne cède
+      // jamais la majorité à l'introduction). Sans cette borne, un montant arbitraire donnait
+      // un flottant ≈ 100 % « conforme » et créditait la trésorerie sans contrepartie.
+      const montantPlacableMax = montantLeveMaxIPO({ valorisationPreIPO })
+      const montantPlace = Math.min(montantLeve, montantPlacableMax)
+      if (montantPlace < GROWTH_2026.financement.ipo.montantMin) {
+        alertes.push(
+          `Introduction en bourse refusée par le syndicat bancaire : à ` +
+            `${Math.round(valorisationPreIPO)} € de juste valeur, le marché ne peut absorber ` +
+            `que ${Math.round(montantPlacableMax)} € sans que le fondateur cède la majorité — ` +
+            `sous le ticket minimal (${Math.round(GROWTH_2026.financement.ipo.montantMin)} €).`,
+        )
+      } else {
+        if (montantPlace < montantLeve) {
+          alertes.push(
+            `Placement réduit par le syndicat bancaire : ${Math.round(montantLeve)} € demandés, ` +
+              `${Math.round(montantPlace)} € plaçables — au-delà, le flottant céderait la ` +
+              `majorité du capital au marché.`,
+          )
+        }
+        const ipo = structurerIPO({
+          capTable: e.capTable ?? capTableInitiale(e.entreprise.nom),
+          valorisationPreIPO,
+          montantLeve: montantPlace,
+        })
+        if (!ipo.flottantConforme) {
+          alertes.push(
+            `Introduction en bourse refusée par Euronext : le flottant offert ` +
+              `(${(ipo.flottantPct * 100).toFixed(1)} %) reste sous le minimum du compartiment — ` +
+              `levez davantage ou revoyez la valorisation.`,
+          )
+        } else {
+          e.capTable = ipo.capTable
+          e.treso += ipo.produitBrut
+          encaissements.push({ libelle: 'Introduction en bourse — produit brut', montant: ipo.produitBrut })
+          e.treso -= ipo.couts
+          decaissements.push({
+            libelle: `Frais d'introduction en bourse (syndicat bancaire, avocats, AMF)`,
+            montant: ipo.couts,
+          })
+          e.compteurs.capitauxPropres =
+            (e.compteurs.capitauxPropres ?? e.entreprise.capitalSocial) + ipo.produitNet
+          e.bourse = {
+            coteeDepuisMois: mois,
+            moisCalendaireIntroduction: e.meta.moisCalendaire,
+            flottantPct: ipo.flottantPct,
+          }
+          alertes.push(
+            `COTÉ — introduction en bourse réalisée : ${Math.round(ipo.produitBrut)} € levés à ` +
+              `${Math.round(ipo.valorisationIntroduction)} € pré-money (décote d'introduction ` +
+              `${(ipo.decoteAppliquee * 100).toFixed(0)} %), flottant ${(ipo.flottantPct * 100).toFixed(1)} % — ` +
+              `produit net encaissé ${Math.round(ipo.produitNet)} €. Le marché vous regarde désormais chaque mois.`,
+          )
+        }
+      }
+    }
+  }
+
+  // ————— ACTE V (P6) : profit warning (société cotée) —————
+  // Le flag profitWarningExige (événement) exige une réponse : COMMUNIQUER (la demande se
+  // refroidit, l'honnêteté paie en légalité) ou TAIRE (réputation et légalité plongent — le
+  // risque AMF vit dans les événements existants, nourris par le score de légalité). Sans
+  // réponse sous PW_MOIS_INACTION_MAX mois, le silence vaut TAIRE (bornes moteur, design).
+  {
+    const extPW = e as EtatEvenements
+    if (extPW.profitWarningExige === true) {
+      if (e.bourse === undefined) {
+        // Société non cotée : pas de marché à avertir — la note du conseil est classée.
+        delete extPW.profitWarningExige
+        alertes.push(
+          `Avertissement sur résultats sans objet : la société n'est pas cotée — le conseil ` +
+            `prend acte et classe sa propre note.`,
+        )
+      } else {
+        if (e.bourse.profitWarningDepuis === undefined) e.bourse.profitWarningDepuis = mois
+        const silenceForce =
+          decisions.reponseProfitWarning === undefined &&
+          mois - e.bourse.profitWarningDepuis >= PW_MOIS_INACTION_MAX
+        const reponse = decisions.reponseProfitWarning ?? (silenceForce ? 'TAIRE' : undefined)
+        if (reponse !== undefined) {
+          delete extPW.profitWarningExige
+          delete e.bourse.profitWarningDepuis
+          if (reponse === 'COMMUNIQUER') {
+            e.effetsActifs.push({
+              evenementId: 'profit-warning-communique',
+              type: 'DEMANDE_MULT',
+              facteur: PW_COMMUNIQUER_DEMANDE_FACTEUR,
+              moisFin: mois + PW_COMMUNIQUER_DEMANDE_MOIS,
+            })
+            e.scoreLegalite = clamp(e.scoreLegalite + PW_COMMUNIQUER_LEGALITE, 0, 100)
+            alertes.push(
+              `Avertissement sur résultats publié avant l'ouverture : le titre encaisse, la ` +
+                `demande se refroidit quelques mois — mais le régulateur salue une information ` +
+                `« exacte, précise et sincère ».`,
+            )
+          } else {
+            e.entreprise.reputation = clamp(e.entreprise.reputation + PW_TAIRE_REPUTATION, 0, 5)
+            e.scoreLegalite = clamp(e.scoreLegalite + PW_TAIRE_LEGALITE, 0, 100)
+            alertes.push(
+              silenceForce
+                ? `Aucune communication au marché dans les délais : votre silence EST l'information — ` +
+                    `la place l'interprète, l'AMF s'en souviendra.`
+                : `Le conseil prend acte de votre refus de publier : l'information privilégiée ` +
+                    `reste sous le boisseau — réputation et conformité en paient le prix.`,
+            )
+          }
+        }
+      }
     }
   }
 
@@ -762,14 +1020,18 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     e.groupe?.holdingCreee === true &&
     e.groupe.integrationFiscaleActive !== true
   ) {
-    const filialesIntegrables = e.groupe.filiales.filter((f) =>
-      eligibleIntegration({ detentionPct: f.detentionPct }),
+    // P6 — art. 223 A : seules les sociétés soumises à l'IS FRANÇAIS entrent au périmètre —
+    // les filiales étrangères en sont exclues (elles gardent leur IS local).
+    const filialesIntegrables = e.groupe.filiales.filter(
+      (f) =>
+        eligibleIntegration({ detentionPct: f.detentionPct }) &&
+        (f.pays ?? PAYS_DOMESTIQUE) === PAYS_DOMESTIQUE,
     )
     if (filialesIntegrables.length === 0) {
       alertes.push(
-        `Option pour l'intégration fiscale sans objet : aucune filiale détenue à ` +
+        `Option pour l'intégration fiscale sans objet : aucune filiale française détenue à ` +
           `${Math.round(GROWTH_2026.holdings.integrationFiscale.detentionMin * 100)} % ou plus — ` +
-          `l'option ne peut porter que sur un périmètre intégrable.`,
+          `l'option ne peut porter que sur un périmètre intégrable soumis à l'IS français.`,
       )
     } else {
       e.groupe.integrationFiscaleActive = true
@@ -792,17 +1054,68 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     }
   }
 
+  // ————— ACTE V (P6) : marche mensuelle des cours EUR/devise (fork a5-fx, R6) —————
+  // Gué : uniquement quand une filiale ÉTRANGÈRE existe — les runs des actes I-IV ne posent
+  // jamais coursDevises et ne consomment aucun flux. Marche aléatoire bornée autour du cours
+  // de départ : pas = volatilité mensuelle de la donnée, déviation max ±20 % (design).
+  // Itération dans l'ordre canonique des devises (R6).
+  if (e.groupe !== undefined && filialeEtrangerePresente(e)) {
+    const rngFx = rngTour.fork('a5-fx')
+    const devisesUtiles = (Object.keys(FX_2026.coursDepart) as CodeDevise[]).filter((devise) =>
+      e.groupe!.filiales.some(
+        (f) =>
+          f.pays !== undefined && f.pays !== PAYS_DOMESTIQUE && devisePays(f.pays) === devise && devise !== 'EUR',
+      ),
+    )
+    if (devisesUtiles.length > 0) {
+      const cours = { ...(e.coursDevises ?? {}) }
+      for (const devise of devisesUtiles) {
+        const reference = coursDepart(devise)
+        const volatilite = FX_2026.volatiliteMensuelle[devise]
+        const precedent = cours[devise] ?? reference
+        cours[devise] = clamp(
+          precedent * (1 + rngFx.range(-volatilite, volatilite)),
+          reference * (1 - FX_DEVIATION_MAX),
+          reference * (1 + FX_DEVIATION_MAX),
+        )
+      }
+      e.coursDevises = cours
+    }
+  }
+
   // FILIALES — flux mensuels : EBITDA seedé autour de la moyenne (± 15 %), trésorerie
   // accumulée chez la filiale ; management fees décaissés chez la filiale, encaissés chez la
   // mère et contrôlés contre l'acte anormal de gestion (managementFees, module holding).
+  // P6 — filiales ÉTRANGÈRES : production en devise locale, contre-valeur EUR au cours seedé
+  // du mois (facteurConversionPays — fx.ts + choc de change événementiel) ; embargo actif sur
+  // le pays → CA et EBITDA du mois gelés ; le marché local croît au rythme de la donnée pays.
   if (e.groupe !== undefined && e.groupe.filiales.length > 0) {
     let risqueFeesDuMois = 0
     for (const filiale of e.groupe.filiales) {
       const rngFiliale = rngTour.fork(`a4-filiale-${filiale.id}`)
-      const ebitdaMensuel =
+      const paysFiliale = filiale.pays ?? PAYS_DOMESTIQUE
+      const etrangere = paysFiliale !== PAYS_DOMESTIQUE
+      const sousEmbargo = etrangere && embargoActif(e, paysFiliale)
+      const conversion = etrangere ? facteurConversionPays(e, paysFiliale) : 1
+      const ebitdaTire =
         filiale.ebitdaMensuelMoyen *
         (1 + rngFiliale.range(-FILIALE_EBITDA_DISPERSION, FILIALE_EBITDA_DISPERSION))
+      const ebitdaMensuel = sousEmbargo ? 0 : ebitdaTire * conversion
+      const caConverti = sousEmbargo ? 0 : filiale.ca * conversion
+      if (sousEmbargo) {
+        alertes.push(
+          `Embargo — ${COUNTRIES_2026[paysFiliale].nom} : le chiffre d'affaires de ` +
+            `${filiale.nom} est gelé ce mois-ci (flux suspendus).`,
+        )
+      }
       filiale.treso += ebitdaMensuel
+      // DESIGN — le marché local d'une filiale étrangère croît au rythme de la donnée pays
+      // (croissance composée mensuelle) : les filiales françaises gardent leur agrégat P5.
+      if (etrangere) {
+        const croissanceMensuelle = COUNTRIES_2026[paysFiliale].croissanceMarcheAnnuelle / MOIS_PAR_AN
+        filiale.ebitdaMensuelMoyen *= 1 + croissanceMensuelle
+        filiale.ca *= 1 + croissanceMensuelle
+      }
       let fees = 0
       if (filiale.managementFeesMensuels > 0) {
         // Les fees ne peuvent pas mettre la filiale en trésorerie négative (design).
@@ -827,12 +1140,27 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
               `${Math.round(controleFees.risqueRedressement * 100)} %.`,
           )
         }
+        // P6 — PRIX DE TRANSFERT : les fees facturés à une filiale ÉTRANGÈRE sont confrontés
+        // aux bornes de pleine concurrence (INTL_2026.prixTransfert, flux « services ») —
+        // l'écart du mois s'accumule en assiette de redressement par pays, purgée au contrôle.
+        if (etrangere && fees > 0) {
+          const ecart = ecartPleineConcurrence({
+            typeFlux: 'services',
+            montantFactureAnnuel: fees,
+            caAnnuelAssiette: caConverti,
+          })
+          if (ecart.assietteRedressement > 0) {
+            const assiettes = e.assiettePrixTransfert ?? {}
+            assiettes[paysFiliale] = (assiettes[paysFiliale] ?? 0) + ecart.assietteRedressement
+            e.assiettePrixTransfert = assiettes
+          }
+        }
       }
       // Le flux fiscal du mois (EBITDA tiré − management fees versés, charge déductible chez
       // la filiale) part dans `fluxFiliales` : il rejoint le résultat fiscal approché de la
       // filiale À LA CLÔTURE, après la bascule d'année — symétrie avec les produits de groupe
       // de la mère (les flux de janvier ouvrent le nouvel exercice, pas celui qui se ferme).
-      fluxFiliales.set(filiale.id, { ebitdaMensuel, fees, dividende: 0 })
+      fluxFiliales.set(filiale.id, { ebitdaMensuel, fees, dividende: 0, caConverti })
     }
     e.groupe.risqueRedressementFees = risqueFeesDuMois
   }
@@ -851,18 +1179,15 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
       )
       if (dividende > 0) {
         filialeDividende.treso -= dividende
-        e.treso += dividende
-        encaissements.push({
-          libelle: `Dividende remonté — ${filialeDividende.nom}`,
-          montant: dividende,
-        })
+        const paysDividende = filialeDividende.pays ?? PAYS_DOMESTIQUE
         const dureeDetentionMois = mois - filialeDividende.acquiseAuMois
         // Art. 223 B — la QPFC de 1 % est réservée aux produits de participation perçus d'une
         // filiale membre du groupe intégré « depuis plus d'un exercice » : les distributions
         // du premier exercice d'appartenance restent à la QPFC mère-fille de 5 %.
         // Proxy (exercices = années civiles) : année d'entrée dans le groupe intégré =
         // max(année civile de l'acquisition, année de l'option), strictement antérieure à
-        // l'exercice courant.
+        // l'exercice courant. P6 : l'intégration fiscale (art. 223 A) est réservée aux
+        // sociétés soumises à l'IS FRANÇAIS — une filiale étrangère n'y entre jamais.
         const indexCalendaireCourant = e.meta.annee * MOIS_PAR_AN + (e.meta.moisCalendaire - 1)
         const anneeAcquisition = Math.floor(
           (indexCalendaireCourant - dureeDetentionMois) / MOIS_PAR_AN,
@@ -874,6 +1199,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
         let baseImposable: number
         let regime: string
         if (
+          paysDividende === PAYS_DOMESTIQUE &&
           integrationCouvreExercice(e.groupe, e.meta.annee) &&
           eligibleIntegration({ detentionPct: filialeDividende.detentionPct }) &&
           anneeEntreeGroupeIntegre < e.meta.annee
@@ -891,6 +1217,45 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
           baseImposable = dividende
           regime = 'droit commun (imposition intégrale)'
         }
+        // P6 — RETENUE À LA SOURCE (filiale étrangère) : le pays de la source prélève au taux
+        // conventionnel (COUNTRIES_2026), la mère encaisse le NET ; le crédit d'impôt
+        // conventionnel — plafonné à l'impôt français sur ce revenu (butoir, withholding.ts) —
+        // s'imputera sur l'IS de la mère à la bascule d'année.
+        let encaisse = dividende
+        if (paysDividende !== PAYS_DOMESTIQUE) {
+          const rs = retenueSource({
+            pays: paysDividende,
+            typeRevenu: 'DIVIDENDES',
+            montantBrut: dividende,
+            // APPROX — impôt français sur ce revenu : base imposable (QPFC ou totalité) au
+            // taux normal de l'IS, sans tenir compte du barème effectif de l'exercice.
+            impotFrancaisSurRevenu: baseImposable * LEGAL_FR_2026.is.tauxNormal,
+          })
+          encaisse = rs.montantNetRecu
+          if (rs.creditImpotConventionnel > 0) {
+            e.creditsImpotConventionnels =
+              (e.creditsImpotConventionnels ?? 0) + rs.creditImpotConventionnel
+          }
+          if (rs.retenue > 0) {
+            alertes.push(
+              `Retenue à la source — ${COUNTRIES_2026[paysDividende].nom} : ` +
+                `${Math.round(rs.retenue)} € prélevés (taux conventionnel ${(rs.taux * 100).toFixed(0)} %), ` +
+                `crédit d'impôt conventionnel de ${Math.round(rs.creditImpotConventionnel)} € imputable ` +
+                `sur l'IS français` +
+                (rs.creditPerdu > 0
+                  ? ` — ${Math.round(rs.creditPerdu)} € définitivement perdus (butoir).`
+                  : `.`),
+            )
+          }
+        }
+        e.treso += encaisse
+        encaissements.push({
+          libelle:
+            paysDividende === PAYS_DOMESTIQUE
+              ? `Dividende remonté — ${filialeDividende.nom}`
+              : `Dividende remonté — ${filialeDividende.nom} (net de retenue à la source)`,
+          montant: encaisse,
+        })
         produitsGroupeImposablesMois += baseImposable
         const flux = fluxFiliales.get(filialeDividende.id)
         if (flux !== undefined) flux.dividende = dividende
@@ -900,6 +1265,64 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
             `(IS à la clôture annuelle).`,
         )
       }
+    }
+  }
+
+  // ————— ACTE V (P6) : création d'une filiale étrangère (greenfield) —————
+  // Capital de dotation + coût d'implantation (COUNTRIES_2026) décaissés chez la mère ; la
+  // dotation arrive dans la caisse locale (agrégat en EUR de référence — seuls les FLUX se
+  // convertissent, APPROX). L'EBITDA initial suit l'indice de coût salarial du pays (design) ;
+  // la filiale, créée APRÈS le bloc des flux, produit à partir du tour suivant (pattern M&A).
+  if (decisions.creerFilialeEtrangere !== undefined && e.groupe?.holdingCreee === true) {
+    const { pays: paysCible, capital } = decisions.creerFilialeEtrangere
+    const capitalDotation = Math.max(0, capital)
+    if (paysCible === PAYS_DOMESTIQUE) {
+      alertes.push(
+        `Création de filiale sans suite : une filiale française s'acquiert ou se crée par le ` +
+          `pipeline M&A — cette décision vise l'international.`,
+      )
+    } else if (capitalDotation <= 0) {
+      alertes.push(`Création de filiale sans suite : la dotation en capital doit être positive.`)
+    } else if (embargoActif(e, paysCible)) {
+      alertes.push(
+        `Implantation refusée — ${COUNTRIES_2026[paysCible].nom} : des mesures restrictives ` +
+          `suspendent les flux avec ce pays, aucune constitution possible.`,
+      )
+    } else {
+      const paramsPays = COUNTRIES_2026[paysCible]
+      e.treso -= capitalDotation
+      decaissements.push({
+        libelle: `Dotation en capital — filiale ${paramsPays.nom}`,
+        montant: capitalDotation,
+      })
+      e.treso -= paramsPays.coutImplantationFiliale
+      decaissements.push({
+        libelle: `Implantation — ${paramsPays.nom} (constitution, conseils locaux, enregistrement)`,
+        montant: paramsPays.coutImplantationFiliale,
+      })
+      const ebitdaInitial =
+        capitalDotation *
+        FILIALE_ETRANGERE_RENDEMENT_MENSUEL *
+        (100 / paramsPays.indiceCoutSalarial)
+      e.groupe.filiales.push({
+        id: `fil-${paysCible.toLowerCase()}-m${mois}`,
+        nom: `${e.entreprise.nom} ${paramsPays.nom}`,
+        archetypeId: e.entreprise.archetypeId,
+        pays: paysCible,
+        detentionPct: 1, // greenfield : la holding détient 100 % de sa création
+        ebitdaMensuelMoyen: ebitdaInitial,
+        ca: ebitdaInitial / FILIALE_MARGE_EBITDA_PCT_CA,
+        treso: capitalDotation,
+        detteFinanciere: 0,
+        managementFeesMensuels: 0,
+        acquiseAuMois: mois,
+        // Pas de GAP : on ne se donne pas de garantie de passif à soi-même.
+      })
+      alertes.push(
+        `Filiale constituée — ${paramsPays.nom} : dotation de ${Math.round(capitalDotation)} €, ` +
+          `frais d'implantation ${Math.round(paramsPays.coutImplantationFiliale)} €. Production en ` +
+          `${paramsPays.devise}, convertie chaque mois au cours du marché — bienvenue à l'international.`,
+      )
     }
   }
 
@@ -1478,6 +1901,45 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     decaissements.push({ libelle: 'Coûts variables (achats consommés)', montant: coutVariableCash })
   }
 
+  // ————— ACTE V (P6) : CBAM — certificats carbone sur les imports (archétypes importateurs) —————
+  // Gué : acte V, archétype de la table de design, calendrier de la donnée (achat de
+  // certificats à partir de 2027). Tonnes importées du mois = fraction des coûts variables /
+  // prix de la tonne (design) ; le coût ANNUEL se recalcule sur le cumul (coutCBAM — le seuil
+  // de minimis et les quotas gratuits y vivent), le mois règle le delta — Σ des deltas =
+  // coût annuel exact. L'événement de fin des quotas gratuits fait tomber la part couverte
+  // à la valeur de la donnée (0 = tout payant).
+  {
+    const importCBAM = CBAM_IMPORTATEURS[e.entreprise.archetypeId]
+    if (
+      importCBAM !== undefined &&
+      acteCourant(e) >= 5 &&
+      e.meta.annee >= INTL_2026.cbam.achatCertificatsApartirDe &&
+      coutVariable > 0
+    ) {
+      const tonnesMois = (coutVariable * importCBAM.partCoutsVariables) / importCBAM.prixTonneImportee
+      const tonnesCumulees = (e.cbamTonnesAnnee ?? 0) + tonnesMois
+      const partCouverte = e.evenementsVus.includes(ID_EVENEMENT_FIN_QUOTAS_CBAM)
+        ? INTL_2026.cbam.partCouverteQuotasGratuits
+        : CBAM_PART_QUOTAS_TRANSITION
+      const coutAnnuel = coutCBAM({
+        produit: importCBAM.produit,
+        tonnesImportees: tonnesCumulees,
+        partCouverteQuotasGratuits: partCouverte,
+      }).cout
+      const dejaRegle = e.cbamCoutRegleAnnee ?? 0
+      const duCeMois = Math.max(0, coutAnnuel - dejaRegle)
+      if (duCeMois > 0) {
+        e.treso -= duCeMois
+        decaissements.push({
+          libelle: `Certificats CBAM — imports ${importCBAM.produit} (ajustement carbone aux frontières)`,
+          montant: duCeMois,
+        })
+      }
+      e.cbamTonnesAnnee = tonnesCumulees
+      e.cbamCoutRegleAnnee = dejaRegle + duCeMois
+    }
+  }
+
   // Facturation par segment : B2B à délai → facture ; B2C / délai 0 → encaissé comptant.
   // APPROX — le carnet de commandes suit le mix segments de la demande du mois.
   const tauxTVAVente =
@@ -1604,6 +2066,36 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
         `Dernière échéance du plan de continuation émise : le passif du redressement est apuré.`,
       )
     }
+  }
+
+  // ————— Échéances acte V (P6) —————
+  // Impôt complémentaire Pilier 2 constaté à la bascule précédente : échéance fiscale du tour
+  // (type SOLDE_IS — l'impayé nourrit le compteur d'assignation, comme tout impôt).
+  if (e.topUpPilier2Du !== undefined) {
+    if (e.topUpPilier2Du > 0) {
+      echeances.push({
+        jour: JOUR_JALON_ANNUEL,
+        libelle: LIBELLE_TOP_UP_PILIER2,
+        type: 'SOLDE_IS',
+        montant: e.topUpPilier2Du,
+      })
+    }
+    delete e.topUpPilier2Du
+  }
+  // Frais annuels de cotation (société cotée) : à chaque anniversaire calendaire de
+  // l'introduction — milieu de la fourchette GROWTH_2026 (design).
+  if (
+    e.bourse !== undefined &&
+    e.meta.moisCalendaire === e.bourse.moisCalendaireIntroduction &&
+    mois > e.bourse.coteeDepuisMois
+  ) {
+    const [cotationMin = 0, cotationMax = 0] = GROWTH_2026.financement.ipo.coutAnnuelCotation
+    echeances.push({
+      jour: JOUR_JALON_ANNUEL,
+      libelle: LIBELLE_COTATION,
+      type: 'CHARGES_FIXES',
+      montant: (cotationMin + cotationMax) / 2,
+    })
   }
 
   // ————— Échéances acte III : paie agrégée (R9), organigramme, seuils sociaux, jalons annuels —————
@@ -1738,7 +2230,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
       if (cac.obligatoire) {
         echeances.push({
           jour: JOUR_JALON_ANNUEL,
-          libelle: 'Honoraires du commissaire aux comptes',
+          libelle: LIBELLE_HONORAIRES_CAC,
           type: 'CHARGES_FIXES',
           montant: cac.honorairesEstimes,
         })
@@ -1879,6 +2371,9 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   // P5bis — récidive déclarative (§4.4) : ≥ 3 manquements sur 12 mois glissants, le poids des
   // contrôles URSSAF/fiscal est multiplié tant que la fenêtre reste chargée — l'administration
   // vous a repéré, et les contrôles trouvent alors les irrégularités accumulées.
+  // P6 — `filialesEtrangeres` RÉEL (tag filialesEtrangeresRequises des événements acte V) :
+  // dérivé du groupe — sans filiale étrangère la valeur (false) égale le défaut du tirage,
+  // les runs des actes I-IV restent identiques à l'octet.
   const tires = tirerEvenements({
     etat: e,
     defs: EVENTS_TOUS,
@@ -1886,6 +2381,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     multPoidsNegatifs: difficulte.multPoidsEvenementsNegatifs,
     effectif: effectifArrondi,
     acte,
+    filialesEtrangeres: filialeEtrangerePresente(e),
     ...(recidiveGuichet(e)
       ? {
           multPoidsParId: {
@@ -1953,6 +2449,13 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
       const rngFeesControle = rngTour.fork('a4-fees-controle')
       if (rngFeesControle.next() < (e.groupe.risqueRedressementFees ?? 0)) {
         for (const filiale of filialesGroupe) {
+          // P6 — filiale ÉTRANGÈRE exclue du contrôle domestique de l'acte anormal de gestion :
+          // son canal de sanction est le contrôle des prix de transfert (assiette cumulée par
+          // pays, rappel à l'IS local + majoration A9). Sans ce filtre, la fraction des fees
+          // au-delà du prix de marché serait redressée deux à trois fois (rappel à l'IS
+          // FRANÇAIS + IS local sur le résultat gonflé + redressement PT). Filtre APRÈS le
+          // tirage : le fork a4-fees-controle reste consommé une fois par bascule (R6).
+          if ((filiale.pays ?? PAYS_DOMESTIQUE) !== PAYS_DOMESTIQUE) continue
           // APPROX — fees et prix de marché annualisés depuis le forfait mensuel courant
           // (les variations de forfait en cours d'exercice ne sont pas reconstituées).
           const feesAnnuels = filiale.managementFeesMensuels * MOIS_PAR_AN
@@ -1981,7 +2484,11 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
       }
     }
     const filialesIntegrees = integrationCouvreExercice(e.groupe, anneeExerciceClos)
-      ? filialesGroupe.filter((f) => eligibleIntegration({ detentionPct: f.detentionPct }))
+      ? filialesGroupe.filter(
+          (f) =>
+            eligibleIntegration({ detentionPct: f.detentionPct }) &&
+            (f.pays ?? PAYS_DOMESTIQUE) === PAYS_DOMESTIQUE,
+        )
       : []
     if (filialesIntegrees.length > 0) {
       const ensemble = resultatEnsemble({
@@ -2010,17 +2517,98 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
         pmeEligible: true,
       }).impot
     }
+    // P6 — crédits d'impôt conventionnels de l'exercice (retenues à la source sur les
+    // dividendes remontés, déjà plafonnés au butoir revenu par revenu) : imputés sur l'IS de
+    // la mère, plancher 0, sans report (l'excédent est perdu — withholding.ts).
+    if ((e.creditsImpotConventionnels ?? 0) > 0) {
+      const imputables = Math.min(compteurs.isN1, e.creditsImpotConventionnels ?? 0)
+      compteurs.isN1 -= imputables
+      alertes.push(
+        `Crédits d'impôt conventionnels imputés sur l'IS de l'exercice clos : ` +
+          `${Math.round(imputables)} € (retenues à la source des filiales étrangères).`,
+      )
+      delete e.creditsImpotConventionnels
+    }
     // IS individuel des filiales hors périmètre intégré : payé sur la trésorerie de la filiale
     // (agrégat de groupe — aucun flux chez la mère, donc aucune ligne au rapport).
     // APPROX — décaissé comptant à la bascule (pas d'acomptes) ; les filiales détenues par la
     // holding ne bénéficient pas du taux réduit PME (capital détenu par une personne morale).
+    // P6 — filiale ÉTRANGÈRE : IS LOCAL au taux du pays (COUNTRIES_2026) — taux RÉDUIT quand
+    // le pays en offre un (DESIGN : la filiale optimise localement, c'est précisément le TEI
+    // que le Pilier 2 vient rattraper) ; profits et impôts couverts collectés par juridiction.
     const idsIntegrees = new Set(filialesIntegrees.map((f) => f.id))
+    const entitesPilier2: TopUpGroupeInput['entites'] = []
     for (const filiale of filialesGroupe) {
       const resultatFiliale = filiale.resultatFiscalAnnee ?? 0
+      const paysFiliale = filiale.pays ?? PAYS_DOMESTIQUE
+      let impotFiliale = 0
       if (!idsIntegrees.has(filiale.id) && resultatFiliale > 0) {
-        filiale.treso -= calcIS({ benefice: resultatFiliale, pmeEligible: false }).impot
+        if (paysFiliale === PAYS_DOMESTIQUE) {
+          impotFiliale = calcIS({ benefice: resultatFiliale, pmeEligible: false }).impot
+        } else {
+          const barremePays = COUNTRIES_2026[paysFiliale].is
+          impotFiliale = resultatFiliale * (barremePays.reduit ?? barremePays.standard)
+        }
+        filiale.treso -= impotFiliale
       }
+      entitesPilier2.push({
+        pays: paysFiliale,
+        profitAvantImpot: resultatFiliale,
+        // Les filiales intégrées paient via l'IS d'ensemble de la mère (juridiction FR agrégée).
+        impotsCouverts: impotFiliale,
+      })
       filiale.resultatFiscalAnnee = 0
+    }
+    // ————— PILIER 2 (P6) : imposition minimale mondiale à la bascule d'année —————
+    // Groupe au seuil de CA consolidé (INTL_2026.pilier2) : top-up par juridiction sur les
+    // TEI issus des données pays — décaissé au tour suivant en échéance fiscale. Le flag
+    // CONTROLE_PILIER2 (événement) force la vérification MÊME sous le seuil : contrôle blanc
+    // si le groupe n'est pas assujetti. QDMTT / IIR / UTPR non modélisés (LIMITES.md).
+    if (e.groupe !== undefined) {
+      const flagPilier2 = (e as EtatEvenements).controlePilier2 === true
+      // APPROX — CA consolidé annuel : jalon approché (caN1 de la mère + CA des filiales
+      // annualisé), mêmes conventions que l'acte (sim/acte.ts) — pas la consolidation exacte.
+      const caConsolideAnnuel = caAnnuelConsolideApproche(e)
+      if (flagPilier2 || assujettiPilier2(caConsolideAnnuel)) {
+        if (flagPilier2) delete (e as EtatEvenements).controlePilier2
+        const verdictPilier2 = topUpGroupe({
+          caConsolideAnnuel,
+          entites: [
+            {
+              pays: PAYS_DOMESTIQUE,
+              profitAvantImpot: compteurs.resultatCumuleAnnee,
+              impotsCouverts: compteurs.isN1,
+            },
+            ...entitesPilier2,
+          ],
+        })
+        if (!verdictPilier2.assujetti) {
+          alertes.push(
+            `Contrôle Pilier 2 : chiffre d'affaires consolidé sous le seuil de ` +
+              `${Math.round(INTL_2026.pilier2.seuilCAConsolide)} € — le groupe est hors du champ ` +
+              `de l'imposition minimale mondiale, contrôle classé sans suite.`,
+          )
+        } else if (verdictPilier2.topUpTotal > 0) {
+          e.topUpPilier2Du = verdictPilier2.topUpTotal
+          const detail = verdictPilier2.parJuridiction
+            .filter((j) => j.resultat.topUp > 0)
+            .map(
+              (j) =>
+                `${COUNTRIES_2026[j.pays].nom} (TEI ${(j.resultat.tei * 100).toFixed(1)} %) : ` +
+                `${Math.round(j.resultat.topUp)} €`,
+            )
+            .join(' · ')
+          alertes.push(
+            `PILIER 2 — impôt complémentaire dû sur l'exercice clos : ` +
+              `${Math.round(verdictPilier2.topUpTotal)} € (${detail}) — exigible au prochain tour.`,
+          )
+        } else if (flagPilier2) {
+          alertes.push(
+            `Contrôle Pilier 2 : aucun taux effectif d'imposition sous le minimum de ` +
+              `${(INTL_2026.pilier2.teiMinimum * 100).toFixed(0)} % — aucun impôt complémentaire dû.`,
+          )
+        }
+      }
     }
     // Option d'intégration expirée (5 exercices, non tacite) : retour au droit commun,
     // le joueur doit la renouveler explicitement.
@@ -2085,6 +2673,10 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     compteurs.dateFranchissementMajoreTVA = null
     compteurs.masseSalarialeAnnee = 0
     compteurs.coutsVariablesAnnee = 0
+    // P6 — CBAM : le cumul de tonnes importées et le coût réglé repartent avec l'année civile
+    // (gué sur la présence des champs : les runs hors acte V n'en posent jamais).
+    if (e.cbamTonnesAnnee !== undefined) e.cbamTonnesAnnee = 0
+    if (e.cbamCoutRegleAnnee !== undefined) e.cbamCoutRegleAnnee = 0
   }
 
   const caEncaisseMoisHT = comptantHT + facturesEncaisseesHT
@@ -2398,6 +2990,61 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     )
   }
 
+  // ————— ACTE V (P6) : contrôle des prix de transfert —————
+  // Deux portes d'entrée : le flag événementiel CONTROLE_PRIX_TRANSFERT (consommé à la clôture
+  // du tour — le vérificateur ne prévient pas) et le tirage ANNUEL seedé a5-pt à la bascule,
+  // quand l'obligation documentaire est due (INTL_2026.prixTransfert) et qu'un écart s'est
+  // accumulé. Redressement multi-pays : l'assiette cumulée de chaque juridiction est rappelée
+  // à l'IS local (taux standard du pays — c'est la juridiction de la filiale qui réintègre le
+  // flux hors de prix), majorée au barème « manquement délibéré » (A9) ; la mère décaisse
+  // (convention groupe des squelettes). L'assiette est purgée après contrôle.
+  if (e.gameOver === null) {
+    const extPT = e as EtatEvenements
+    const controlePTForce = extPT.controlePrixTransfert === true
+    const assiettesPT = e.assiettePrixTransfert
+    const assietteTotale = Object.values(assiettesPT ?? {}).reduce(
+      (somme: number, montant) => somme + (montant ?? 0),
+      0,
+    )
+    const basculeDAnnee = e.meta.moisCalendaire === 1 && mois > 1
+    const controlePTTire =
+      !controlePTForce &&
+      basculeDAnnee &&
+      assietteTotale > 0 &&
+      documentationPrixTransfertRequise(caAnnuelConsolideApproche(e)) &&
+      rngTour.fork('a5-pt').next() < PT_PROBA_CONTROLE_ANNUELLE
+    if (controlePTForce || controlePTTire) {
+      if (controlePTForce) delete extPT.controlePrixTransfert
+      if (assietteTotale <= 0 || assiettesPT === undefined) {
+        alertes.push(
+          `Contrôle des prix de transfert : la politique intragroupe reste dans les bornes de ` +
+            `pleine concurrence, flux par flux — contrôle classé sans suite.`,
+        )
+      } else {
+        for (const paysControle of Object.keys(COUNTRIES_2026) as CodePays[]) {
+          const assiette = assiettesPT[paysControle] ?? 0
+          if (assiette <= 0) continue
+          const rappelIS = assiette * COUNTRIES_2026[paysControle].is.standard
+          const majorationPT =
+            rappelIS * LEGAL_FR_2026.controles.majorations.manquementDelibere
+          const totalDu = rappelIS + majorationPT
+          e.treso -= totalDu
+          decaissements.push({
+            libelle: `Redressement prix de transfert — ${COUNTRIES_2026[paysControle].nom}`,
+            montant: totalDu,
+          })
+          alertes.push(
+            `Prix de transfert — ${COUNTRIES_2026[paysControle].nom} : ` +
+              `${Math.round(assiette)} € de flux hors des bornes de pleine concurrence réintégrés — ` +
+              `rappel d'impôt ${Math.round(rappelIS)} €, majoration pour manquement délibéré ` +
+              `${Math.round(majorationPT)} €.`,
+          )
+        }
+        delete e.assiettePrixTransfert
+      }
+    }
+  }
+
   // COVENANT LBO (acte IV) : dette nette consolidée / EBITDA consolidé annuel glissant, testé
   // à chaque clôture tant que la dette senior court — l'événement BRIS_COVENANT_TEST le force
   // aussi (flag consommé ici, avec un retour même quand le ratio est dans les clous).
@@ -2456,6 +3103,156 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
             `de ${covenant.seuil} — négociez un waiver au prochain tour, sans quoi le fonds ` +
             `prendra le contrôle au prochain bris.`,
         )
+      }
+    }
+  }
+
+  // ————— ACTE V (P6) : OPA HOSTILE (boss) —————
+  // Le flag OPA_HOSTILE_LANCEE (événement) ouvre l'offre si un gisement existe : le FLOTTANT
+  // quand la société est cotée, les parts des FONDS sinon (ils vendent au plus offrant).
+  // Chaque mois, l'initiateur rafle une fraction seedée du gisement restant (fork a5-opa) ;
+  // au seuil de contrôle (GROWTH_2026.opa.seuilControle), il prend le groupe — game over.
+  // Défenses bornées : rachat d'actions au prix d'offre (si trésorerie) — titres relués au
+  // fondateur (DESIGN : annulation simplifiée) — ou chevalier blanc (réputation minimale) qui
+  // reprend tout le gisement et clôt l'offre. L'ouverture ne rafle pas le mois même (design :
+  // le calendrier de l'offre laisse un tour de riposte).
+  if (e.gameOver === null) {
+    const extOPA = e as EtatEvenements
+    if (extOPA.opaHostileEnCours === true) {
+      delete extOPA.opaHostileEnCours
+      const gisementInitial = partsViseesOPA(e).reduce((somme, p) => somme + p.pct, 0)
+      if (e.opaEnCours !== undefined) {
+        alertes.push(
+          `Nouvelle rumeur d'offre : l'initiateur déjà à l'œuvre confirme « étudier toutes les options » — ` +
+            `l'offre en cours suit son calendrier.`,
+        )
+      } else if (gisementInitial <= 0) {
+        alertes.push(
+          `L'offre hostile fait long feu : ni flottant ni fonds au capital — aucun titre à ramasser, ` +
+            `l'initiateur retire son projet.`,
+        )
+      } else {
+        const [primeMin = 0, primeMax = 0] = GROWTH_2026.opa.primeOffre
+        e.opaEnCours = {
+          titresAcquisPct: 0,
+          primePct: rngTour.fork('a5-opa-prime').range(primeMin, primeMax),
+          lanceeAuMois: mois,
+        }
+        alertes.push(
+          `OPA HOSTILE ouverte sur ${(gisementInitial * 100).toFixed(1)} % de votre capital ` +
+            `(prime d'offre ${(e.opaEnCours.primePct * 100).toFixed(0)} %) — au-delà de ` +
+            `${(GROWTH_2026.opa.seuilControle * 100).toFixed(0)} % acquis, l'initiateur prend le contrôle. ` +
+            `Défendez-vous : rachat d'actions ou chevalier blanc.`,
+        )
+      }
+    }
+    if (e.opaEnCours !== undefined && e.capTable !== undefined) {
+      const opa = e.opaEnCours
+      const capTable = e.capTable
+      const seuilControle = GROWTH_2026.opa.seuilControle
+      /** Transfère `pct` de capital pris proportionnellement au gisement vers la part nommée. */
+      const transfererGisement = (pct: number, versNom: string, role: 'FONDATEUR' | 'INVESTISSEUR'): number => {
+        const visees = partsViseesOPA(e)
+        const gisement = visees.reduce((somme, p) => somme + p.pct, 0)
+        const pris = Math.min(pct, gisement)
+        if (pris <= 0) return 0
+        for (const visee of visees) {
+          const part = capTable.parts.find((p) => p.id === visee.id)
+          if (part !== undefined && gisement > 0) part.pct -= (visee.pct / gisement) * pris
+        }
+        const cible = capTable.parts.find((p) => p.nom === versNom)
+        if (cible !== undefined) cible.pct += pris
+        else {
+          capTable.parts.push({ id: `part-${versNom}-${capTable.parts.length}`, nom: versNom, role, pct: pris })
+        }
+        return pris
+      }
+      // Défense 1 — chevalier blanc : tout le gisement restant part chez un allié, l'offre échoue.
+      if (decisions.chevalierBlanc === true) {
+        if (e.entreprise.reputation >= OPA_REPUTATION_CHEVALIER_BLANC) {
+          const repris = transfererGisement(Number.POSITIVE_INFINITY, NOM_CHEVALIER_BLANC, 'INVESTISSEUR')
+          delete e.opaEnCours
+          alertes.push(
+            `Chevalier blanc : un allié industriel reprend ${(repris * 100).toFixed(1)} % du capital ` +
+              `en bloc — l'initiateur retire son offre. L'OPA hostile est repoussée.`,
+          )
+        } else {
+          alertes.push(
+            `Aucun chevalier blanc ne répond : votre réputation (${e.entreprise.reputation.toFixed(1)}/5) ` +
+              `ne rassure pas les alliés potentiels — il en faut au moins ${OPA_REPUTATION_CHEVALIER_BLANC}.`,
+          )
+        }
+      }
+      // Défense 2 — rachat d'actions : au prix d'offre (valorisation × (1 + prime)), clampé par
+      // la trésorerie disponible et le gisement restant.
+      if (e.opaEnCours !== undefined && decisions.rachatActionsDefense !== undefined) {
+        const budgetRachat = Math.min(
+          Math.max(0, decisions.rachatActionsDefense.montant),
+          Math.max(0, e.treso),
+        )
+        const valorisation = valorisationSimple({
+          ebitdaAnnuel: ebitdaAnnuelConsolide(e, moisCouvertsCaAnnee(e, 'CLOTURE')),
+          multiple: multiplesSectoriels(e.entreprise.archetypeId),
+        })
+        const prixCapital = valorisation * (1 + opa.primePct)
+        if (budgetRachat <= 0 || prixCapital <= 0) {
+          alertes.push(
+            `Rachat d'actions impossible : ` +
+              (budgetRachat <= 0
+                ? `trésorerie insuffisante.`
+                : `aucune valorisation de référence (EBITDA consolidé nul ou négatif).`),
+          )
+        } else {
+          const pctVise = budgetRachat / prixCapital
+          const pctRachete = transfererGisement(pctVise, capTable.parts[0]?.nom ?? e.entreprise.nom, 'FONDATEUR')
+          const coutRachat = pctRachete * prixCapital
+          if (coutRachat > 0) {
+            e.treso -= coutRachat
+            decaissements.push({
+              libelle: `Rachat d'actions — défense anti-OPA (au prix d'offre)`,
+              montant: coutRachat,
+            })
+            alertes.push(
+              `Programme de rachat : ${(pctRachete * 100).toFixed(1)} % du capital repris au marché ` +
+                `pour ${Math.round(coutRachat)} € — autant que l'initiateur n'aura pas.`,
+            )
+          }
+        }
+      }
+      // Rafle mensuelle de l'initiateur (à partir du tour suivant l'ouverture).
+      if (e.opaEnCours !== undefined && mois > opa.lanceeAuMois) {
+        const gisementRestant = partsViseesOPA(e).reduce((somme, p) => somme + p.pct, 0)
+        const rafle = Math.min(
+          gisementRestant *
+            rngTour.fork('a5-opa').range(OPA_RAFLE_MENSUELLE_MIN, OPA_RAFLE_MENSUELLE_MAX),
+          gisementRestant,
+        )
+        const pris = transfererGisement(rafle, NOM_INITIATEUR_OPA, 'INVESTISSEUR')
+        opa.titresAcquisPct += pris
+        const resteApres = partsViseesOPA(e).reduce((somme, p) => somme + p.pct, 0)
+        if (opa.titresAcquisPct >= seuilControle) {
+          e.gameOver = 'PERTE_CONTROLE_OPA'
+          alertes.push(
+            `L'initiateur franchit ${(seuilControle * 100).toFixed(0)} % du capital ` +
+              `(${(opa.titresAcquisPct * 100).toFixed(1)} % acquis) : l'OPA hostile réussit — ` +
+              `le concurrent prend le contrôle du groupe et remercie « les équipes en place ».`,
+          )
+        } else if (opa.titresAcquisPct + resteApres < seuilControle) {
+          // Le seuil de contrôle est devenu mathématiquement inatteignable (gisement épuisé
+          // ou raboté par les défenses) : l'initiateur retire son offre — l'OPA échoue.
+          delete e.opaEnCours
+          alertes.push(
+            `OPA hostile ÉCHOUÉE : à ${(opa.titresAcquisPct * 100).toFixed(1)} % acquis, le gisement ` +
+              `restant ne permet plus d'atteindre le seuil de contrôle — l'initiateur jette ` +
+              `l'éponge et garde une ligne au capital en souvenir.`,
+          )
+        } else if (pris > 0) {
+          alertes.push(
+            `OPA en cours : l'initiateur détient ${(opa.titresAcquisPct * 100).toFixed(1)} % du capital ` +
+              `(seuil de contrôle ${(seuilControle * 100).toFixed(0)} %) — ` +
+              `${(resteApres * 100).toFixed(1)} % restent à ramasser.`,
+          )
+        }
       }
     }
   }
@@ -2584,7 +3381,9 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
         filialeId: f.id,
         nom: f.nom,
         detentionPct: f.detentionPct,
-        ca: f.ca,
+        // P6 — filiale étrangère : CA du mois CONVERTI (cours seedé + choc, 0 sous embargo) ;
+        // filiale française ou acquise ce tour : agrégat stocké, comportement P5 inchangé.
+        ca: flux?.caConverti ?? f.ca,
         // APPROX — résultat net mensuel de la filiale ≈ son EBITDA tiré (modèle à flux
         // uniques : la charge des fees vit chez la mère en produit ; pas d'IS mensuel).
         // Filiale acquise ce tour : aucun flux encore — ses agrégats démarrent au tour suivant.

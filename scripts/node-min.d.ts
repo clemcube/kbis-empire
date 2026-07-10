@@ -29,3 +29,7 @@ declare module 'node:url' {
   export function pathToFileURL(path: string): { href: string }
   export function fileURLToPath(url: string | URL): string
 }
+
+declare module 'node:perf_hooks' {
+  export const performance: { now(): number }
+}

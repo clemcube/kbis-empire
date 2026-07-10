@@ -14,6 +14,11 @@ const EFFECTIF_ACTE_3 = 50
 /** Jalon d'acte, spec (design) — CA annuel consolidé au-delà duquel la partie entre en
  * acte IV même sans holding : à cette échelle, on pilote un groupe de fait. */
 const CA_ANNUEL_CONSOLIDE_ACTE_4 = 50_000_000
+/** Jalon d'acte, spec — effectif à partir duquel la partie entre en acte V (aligné sur le
+ * seuil s1000 et le critère CSRD par intention de design, pas une valeur légale). */
+const EFFECTIF_ACTE_5 = 1000
+/** Convention du projet (pas une valeur légale) : pays domestique des filiales sans champ pays. */
+const PAYS_DOMESTIQUE = 'FR'
 const MOIS_PAR_AN = 12 // conversion calendaire, pas une valeur légale
 
 /**
@@ -40,8 +45,17 @@ export function caAnnuelConsolideApproche(etat: EtatPartie): number {
   return caMere + caFiliales
 }
 
+/** P6 — la partie compte-t-elle au moins une filiale hors de France (champ pays posé ≠ FR) ? */
+export function filialeEtrangerePresente(etat: EtatPartie): boolean {
+  return (etat.groupe?.filiales ?? []).some(
+    (filiale) => filiale.pays !== undefined && filiale.pays !== PAYS_DOMESTIQUE,
+  )
+}
+
 /**
  * Acte courant de la partie :
+ * - acte 5 (jalons design de la spec) dès EFFECTIF_ACTE_5 salariés/ETP OU une filiale hors
+ *   de France OU la cotation en bourse — l'international et le marché changent d'échelle ;
  * - acte 4 dès qu'une HOLDING est créée (etat.groupe) OU que le CA annuel consolidé dépasse
  *   le jalon de design (50 M€) — on ne redescend jamais d'acte ;
  * - acte 3 dès EFFECTIF_ACTE_3 salariés/ETP OU dès qu'un INVESTISSEUR figure au capital
@@ -49,10 +63,13 @@ export function caAnnuelConsolideApproche(etat: EtatPartie): number {
  * - acte 2 dès EFFECTIF_ACTE_2 salariés OU dès un premier dépassement du plafond micro ;
  * - acte 1 sinon.
  */
-export function acteCourant(etat: EtatPartie): 1 | 2 | 3 | 4 {
+export function acteCourant(etat: EtatPartie): 1 | 2 | 3 | 4 | 5 {
+  const effectif = effectifTotal(etat)
+  if (effectif >= EFFECTIF_ACTE_5 || filialeEtrangerePresente(etat) || etat.bourse !== undefined) {
+    return 5
+  }
   if (etat.groupe !== undefined && etat.groupe.holdingCreee) return 4
   if (caAnnuelConsolideApproche(etat) > CA_ANNUEL_CONSOLIDE_ACTE_4) return 4
-  const effectif = effectifTotal(etat)
   const investisseurAuCapital =
     etat.capTable?.parts.some((part) => part.role === 'INVESTISSEUR') ?? false
   if (effectif >= EFFECTIF_ACTE_3 || investisseurAuCapital) return 3

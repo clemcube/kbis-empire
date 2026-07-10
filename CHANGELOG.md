@@ -1,5 +1,30 @@
 # CHANGELOG — KBIS : EMPIRE
 
+## [0.8.0] — 2026-07-10 — P6 : acte V « Le Monde » jouable (international, IPO, Pilier 2, OPA)
+
+- **Intégration acte V dans la boucle mensuelle** : filiales étrangères 9 pays (cours seedés
+  `a5-fx`, chocs de change, embargos), retenues à la source + crédit conventionnel (butoir,
+  imputé à la bascule), Pilier 2 à la bascule d'année (top-up par juridiction en échéance
+  fiscale), CBAM des archétypes importateurs, prix de transfert (assiette cumulée par pays,
+  contrôle flag/`a5-pt`, redressement multi-pays), IPO Euronext (éligibilité dérivée des
+  comptes certifiés, profondeur de marché bornée R2), profit warning, OPA hostile boss
+  (rafle seedée, rachat d'actions, chevalier blanc, cause dédiée `PERTE_CONTROLE_OPA`).
+- **UI acte V** : onglet Monde (vignettes-pays Cerfa, flux intragroupe, TEI par pays), carte
+  Bourse (préviz IPO sans mutation, profit warning), bannière OPA, conformité mondiale
+  (Pilier 2, CBAM, prix de transfert).
+- **Worker Comlink** de clôture (thread UI fluide, fallback synchrone — chemin de calcul
+  unique R6) + **bench R9 en CI** : médiane 1,43 ms/tour acte V (budget < 200 ms).
+- **Revue acte V** : exploit IPO fermé (montant clampé à la profondeur de marché, stade IPO
+  exclu des levées privées), double peine fiscale des fees étrangers supprimée (canal
+  unique : prix de transfert).
+- **QA finale — critère « ACTE V JOUABLE » prouvé via le store** (`tests/integration/
+  acte5.test.ts`) : 18 clôtures sur 2 bascules d'année — dividende étranger (retenue +
+  crédit exacts), Pilier 2 absent sous le seuil puis top-up 600 k€ (golden T20 en
+  situation), IPO refusée puis réalisée, profit warning, OPA repoussée (défenses) ET
+  OPA fatale (`PERTE_CONTROLE_OPA`, écran FIN), sauvegarde P5bis migrée proprement,
+  réconciliation tréso exacte, déterminisme octet à octet. **1354 tests verts**
+  (97 fichiers), goldens T1-T22 intacts, couverture moteur 97,3 %.
+
 ## [0.7.0] — 2026-07-10 — Merges parallèles : modules acte V, couche IA, dialogues, codex, événements acte V
 
 - Moteur acte V (goldens T19-T22) : Pilier 2, change/forward, CBAM, prix de transfert,
