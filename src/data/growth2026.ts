@@ -106,6 +106,8 @@ export const GROWTH_2026 = {
       flottantMinPctEuronext: 0.25,
       coutsPctMontant: [0.05, 0.08],
       coutAnnuelCotation: [500_000, 1_000_000],
+      decoteIntroduction: [0.10, 0.15], // APPROX — décote d'introduction (underpricing) marché 2026
+      anneesComptesCertifiesMin: 3, // APPROX — historique de comptes audités exigé par Euronext
     },
     termSheet: { liquidationPreference: 1 }, // 1× — valo, board seat, vesting, ratchet négociés dans des bornes moteur
     bspce: { reserveA: 'SAS_MOINS_15_ANS' }, // APPROX LF récentes — régime fiscal en paramètre P5+
