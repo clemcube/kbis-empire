@@ -635,6 +635,57 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
   offre/LBO, fees, dividende, waiver, dépôt de bilan) s'empilent en local et partent fusionnées
   à la clôture — rien n'est signé avant FIN DU MOIS (R2).
 
+## Acte V — modules (P6 — engine/intl/ : pillar2, fx, cbam, transferPricing, withholding ; engine/finance/ipo.ts)
+
+- **Pilier 2 — seuil d'assujettissement** : en droit, CA consolidé ≥ 750 M€ sur 2 des
+  4 exercices précédents — modélisé sur le seul exercice courant (comparaison large ≥,
+  `assujettiPilier2`).
+- **Pilier 2 — exclusion de substance simplifiée** (APPROX) : deux taux forfaitaires
+  (`INTL_2026.pilier2.exclusionSubstance`, taux transitoires GloBE 2026 : 9,4 % masse
+  salariale + 7,4 % VNC des actifs corporels) sur des agrégats fournis par l'appelant. Les
+  retraitements GloBE du résultat (impôts différés, crédits d'impôt qualifiés, élections,
+  régimes de protection CbCR) ne sont pas modélisés ; le TEI est impôts couverts / profit
+  comptable. Profit ⩽ 0 → TEI +∞ et top-up nul (DESIGN) ; impôts couverts négatifs → taux de
+  top-up non plafonné (fidèle GloBE). L'agrégation se fait par juridiction avant calcul du TEI
+  (`topUpGroupe`) ; la distinction IIR/UTPR/QDMTT (qui perçoit) relève du lot d'intégration.
+- **Change — forward parfait** (APPROX) : la couverture verrouille exactement le cours initial
+  sur 100 % du notionnel (pas de points de terme, déport/report, appels de marge) ; tout le
+  prix de la couverture est le coût annuel paramétré (`FX_2026.couvertureForward`, clampé aux
+  bornes), proraté par la durée en mois. Le coût est assis sur |notionnel| (une dette couverte
+  coûte autant qu'une créance).
+- **Change — exposition nette** : les flux d'une même devise se compensent en amont (le net
+  est fourni par l'appelant) ; l'exposition totale est la Σ des |contre-valeurs| hors EUR —
+  aucune corrélation entre devises. Le tirage des cours mensuels (volatilité seedée) relève du
+  lot d'intégration.
+- **CBAM — intensités par défaut** (APPROX) : valeurs forfaitaires de la table
+  `INTL_2026.cbam.intensiteCarbone` (pas d'émissions réelles vérifiées ni de déduction du prix
+  carbone déjà payé au pays d'origine) ; produit couvert absent de la table (engrais,
+  hydrogène, électricité) → coût nul tant que l'appelant ne fournit pas d'intensité. Seuil de
+  minimis annuel : exonéré au seuil exactement (assujetti strict >, convention alignée OSS).
+  Le calendrier d'achat des certificats (`achatCertificatsApartirDe` 2027) n'est pas consommé
+  par le module — lot d'intégration.
+- **Prix de transfert — assiette symétrique** (APPROX) : l'assiette de redressement est la
+  distance de la marge à la borne de pleine concurrence la plus proche × CA d'assiette, sans
+  tenir compte du sens du flux ni de la juridiction qui redresse (en réalité, seule la France
+  redresse dans un sens donné selon que le flux appauvrit la base française). Bornes larges
+  (aux bornes exactement : conforme). Le tirage du contrôle, les pénalités et l'ajustement
+  corrélatif relèvent du lot d'intégration. Documentation : seul le critère de CA consolidé
+  ≥ 150 M€ est modélisé (pas l'actif brut ni l'appréciation au niveau du groupe).
+- **Retenues à la source — crédit conventionnel simplifié** (APPROX) : butoir apprécié revenu
+  par revenu sur un montant d'impôt français fourni par l'appelant (QPFC × IS pour un
+  dividende mère-fille), sans report dans le temps ni panier par pays ; l'excédent de retenue
+  est définitivement perdu. Taux conventionnels par pays = APPROX config (directives UE à 0,
+  conventions FR-US/MA/CN arrondies au cas général — pas de distinction participation/
+  portefeuille ni de taux réduits sectoriels).
+- **IPO — primaire pur** (APPROX) : l'introduction est une augmentation de capital
+  (actions nouvelles), pas de cession secondaire par les actionnaires existants — le flottant
+  est exactement la part du marché post-money et, sur Euronext Growth, le flottant en valeur
+  égale le montant levé. La décote d'introduction (bornes `decoteIntroduction` — APPROX
+  marché) s'applique à la pré-money entière ; défauts de `decote`/`coutsPct` au milieu de leur
+  fourchette (DESIGN). Éligibilité réduite à deux critères de données (montant minimal,
+  `anneesComptesCertifiesMin` 3 exercices certifiés — APPROX Euronext) ; le coût annuel de
+  cotation (fourchette de la donnée) sera décaissé par le lot d'intégration.
+
 ## Périmètre
 
 - Année légale figée : 2026 (pas d'évolution des barèmes en cours de partie, sauf trajectoires
