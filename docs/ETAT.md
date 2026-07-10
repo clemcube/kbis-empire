@@ -1410,7 +1410,19 @@ du tirage — `multPoidsParId` P5bis + `filialesEtrangeres` acte V, conservés t
   — AUCUNE entrée moteur nouvelle (zéro APPROX ajouté) ; README.md réécrit (pitch, portes,
   captures textuelles, crédits). Rien commité (mission QA).
 
-## Reste à faire au déploiement (seuls actes restants — le code est terminé)
+## Déploiement — FAIT le 2026-07-11
+
+- Repo public : https://github.com/clemcube/kbis-empire (tag v1.0.0), Pages en mode workflow.
+- URL du jeu : **https://clemcube.github.io/kbis-empire/** — CI verte (tests + bench + deploy).
+- Lighthouse sur l'URL réelle (throttling devtools, mobile) : **perf 90 / a11y 97 / BP 100**
+  (FCP 0,9 s, TBT 0 ms, CLS 0,017). Deux correctifs de release : CSS du bundle non bloquant
+  (transformIndexHtml) + marge/interlignage du body dans les styles critiques inline (CLS).
+  Mesure « simulée » localhost 88 = artefact Lantern documenté (delta P9).
+- Fumée : index/sw.js/manifest en 200, zéro requête Google Fonts, verifier-dist vert.
+- PWA hors-ligne : vérifiée par construction (precache 100 % du build) — test terrain conseillé :
+  installer depuis Chrome/Safari mobile, couper le réseau, jouer.
+
+## Reste à faire au déploiement (HISTORIQUE — traité ci-dessus) (seuls actes restants — le code est terminé)
 
 1. **Push GitHub** : publier main (la CI `ci.yml` enchaîne check → bench → deploy).
 2. **Activer GitHub Pages** sur le dépôt (source : workflow) et vérifier l'URL publiée.
