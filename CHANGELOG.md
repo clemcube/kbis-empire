@@ -1,5 +1,13 @@
 # CHANGELOG — KBIS : EMPIRE
 
+## [0.9.1] — 2026-07-10 — PWA hors-ligne, polices auto-hébergées, code-split
+
+- @fontsource latin+latin-ext (zéro requête Google Fonts, graisse 700 enfin réellement chargée).
+- vite-plugin-pwa : manifest FR, icônes tampon KBIS générées des vrais tracés Bricolage,
+  precache 100 % du build — jouable hors-ligne après la première visite, WebLLM exclu.
+- Code-split : react / graphiques séparés, entrée 225 kB gzip (budget 400).
+- Porte CI verifier-dist (dist autonome). 1442 tests verts.
+
 ## [0.9.0] — 2026-07-10 — P7 : couche IA branchée dans le jeu (négociations, réglages, pédagogie)
 
 - **Bornes moteur** des 4 négociations manquantes (`engine/nego/bornes.ts`) : prêt (mécanique
