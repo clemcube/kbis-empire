@@ -98,6 +98,9 @@ interface JournalNAO {
 /** Scénario NAO complet, décisions 100 % scriptées (déterministe, R6) : ouverture moteur →
  *  négociation en rules jusqu'à terminaison → issue au parapheur → clôture. */
 async function scenarioNAO(): Promise<JournalNAO> {
+  // P8 — méta-progression remise à zéro : deux runs « identiques » doivent partir du même
+  // profil (même seed + même méta ⇒ même run, achievements du rapport compris — R6).
+  await clear()
   monterActe3()
 
   // Tour 1 : la clôture désigne le délégué syndical (climat 55 < 60) et ouvre la NAO.

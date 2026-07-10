@@ -34,6 +34,15 @@ const LIBELLES_SIGNATAIRE: Record<SourceAutoSignature, string> = {
   DAF: 'votre directeur financier',
 }
 
+/** Plis RENDUS par le parapheur (signables ou en retard, auto-signature comprise) — sert
+ *  aussi de déclencheur au tutoriel : le Cockpit signale PREMIER_PARAPHEUR dès que cette
+ *  liste cesse d'être vide (présentation pure, aucun calcul). */
+export function plisAffichesAuParapheur(etat: EtatPartie): DeclarationDue[] {
+  return (etat.guichet?.declarations ?? []).filter((decl) =>
+    STATUTS_SIGNABLES.includes(decl.statut),
+  )
+}
+
 /** Plis encore signables et non couverts par le buffer de signatures — vide dès que
  *  l'auto-signature est active (le moteur signera tout à la clôture, fonction moteur R2).
  *  Sert au badge du bouton FIN DU MOIS et au garde-fou de clôture (Cockpit). */
@@ -42,9 +51,7 @@ export function declarationsEnAttenteDeSignature(
   signatures: Record<string, number>,
 ): DeclarationDue[] {
   if (sourceAutoSignature(etat) !== null) return []
-  return (etat.guichet?.declarations ?? []).filter(
-    (decl) => STATUTS_SIGNABLES.includes(decl.statut) && signatures[decl.id] === undefined,
-  )
+  return plisAffichesAuParapheur(etat).filter((decl) => signatures[decl.id] === undefined)
 }
 
 /** Clamp de PRÉSENTATION [0, préRempli] : le moteur applique exactement le même à la
@@ -129,9 +136,7 @@ export function ParapheurDeclaratif({
 
   const sourceAuto = sourceAutoSignature(etat)
   const lectureSeule = sourceAuto !== null
-  const plis = (etat.guichet?.declarations ?? []).filter((decl) =>
-    STATUTS_SIGNABLES.includes(decl.statut),
-  )
+  const plis = plisAffichesAuParapheur(etat)
   const enAttente = lectureSeule
     ? []
     : plis.filter((decl) => signatures[decl.id] === undefined)
@@ -157,12 +162,17 @@ export function ParapheurDeclaratif({
   const mandatActif = etat.guichet?.mandatEC?.actif === true
 
   return (
-    <Carte numero="CADRE 1 BIS" libelle="Parapheur déclaratif — obligations à signer">
+    <Carte
+      numero="CADRE 1 BIS"
+      libelle="Parapheur déclaratif — obligations à signer"
+      className="pile-dossiers"
+      ancreTutoriel="cockpit/parapheur"
+    >
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <span
           data-testid="badge-declarations"
           className={`chiffres inline-flex h-6 min-w-6 items-center justify-center px-1.5 text-sm font-bold ${
-            enAttente.length > 0 ? 'bg-tampon text-white' : 'bg-valide text-white'
+            enAttente.length > 0 ? 'bg-surligneur text-encre' : 'bg-valide text-white'
           }`}
         >
           {enAttente.length}
@@ -199,13 +209,13 @@ export function ParapheurDeclaratif({
             const consequences =
               decl.type !== 'PIEGE' ? consequencesSiManquante(decl, etat) : null
             return (
-              <li key={decl.id} className="border-2 border-trait bg-carte p-3">
+              <li key={decl.id} className="pli border border-trait bg-carte p-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-display text-sm font-bold leading-snug">
                       {decl.formulaire}
                     </p>
-                    <p className="text-xs opacity-80">
+                    <p className="text-sm opacity-80">
                       {decl.periodeLibelle} — date limite : le {decl.jourLimite} du mois
                     </p>
                     <LigneMontantPli decl={decl} />
@@ -216,7 +226,7 @@ export function ParapheurDeclaratif({
                         type="button"
                         onClick={() => onSigner(decl.id, decl.montantPreRempli)}
                         aria-label={`Signer — ${decl.formulaire} (${decl.periodeLibelle})`}
-                        className="libelle-cerfa border-2 border-marianne bg-marianne px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1414a0]"
+                        className="libelle-cerfa border-2 border-marianne bg-marianne px-3 py-1.5 text-sm font-semibold text-white hover:brightness-95"
                       >
                         Signer
                       </button>
@@ -252,7 +262,7 @@ export function ParapheurDeclaratif({
                         <p className="mt-1 whitespace-pre-line text-sm leading-relaxed">
                           {decl.piege.corps}
                         </p>
-                        <details className="mt-2 text-xs">
+                        <details className="mt-2 text-sm">
                           <summary className="cursor-pointer font-semibold">
                             Vérifications d'usage avant tout règlement
                           </summary>
@@ -298,7 +308,7 @@ export function ParapheurDeclaratif({
                         <p className="libelle-cerfa text-xs font-semibold opacity-75">
                           En cas d'oubli à la clôture
                         </p>
-                        <ul className="mt-1 list-disc space-y-1 pl-4 text-xs leading-relaxed">
+                        <ul className="mt-1 list-disc space-y-1 pl-4 text-sm leading-relaxed">
                           {consequences.details.map((detail) => (
                             <li key={detail}>{detail}</li>
                           ))}
@@ -310,7 +320,7 @@ export function ParapheurDeclaratif({
                       <div className="mt-3 flex flex-col gap-2 border-t border-dashed border-trait pt-2">
                         <label
                           htmlFor={`correction-${decl.id}`}
-                          className="text-xs font-semibold"
+                          className="text-sm font-semibold"
                         >
                           Montant à déclarer (€) — corrigé sous votre seule responsabilité
                         </label>
@@ -325,7 +335,7 @@ export function ParapheurDeclaratif({
                           onChange={(e) => setMontantTexte(e.target.value)}
                           className="chiffres w-full border-2 border-texte bg-carte px-2 py-1.5 text-sm text-texte"
                         />
-                        <p className="text-xs opacity-85">
+                        <p className="text-sm opacity-85">
                           Toute minoration expose aux majorations de l'article 1729 du CGI.
                         </p>
                         <Bouton
@@ -361,7 +371,7 @@ export function ParapheurDeclaratif({
                 type="button"
                 onClick={onAnnulerMandat}
                 aria-label="Annuler la décision sur le mandat expert-comptable"
-                className="libelle-cerfa shrink-0 border border-tampon px-2 py-0.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+                className="libelle-cerfa shrink-0 border border-texte px-2 py-0.5 font-semibold text-texte hover:bg-texte/10"
               >
                 Annuler
               </button>

@@ -118,7 +118,7 @@ export function Etape7Immatriculation({
           placeholder="Ex. : Le Fournil des Braves, Découpe & Fils…"
           className="w-full border-2 border-trait bg-carte px-3 py-2 font-display text-base font-bold placeholder:font-corps placeholder:font-normal placeholder:opacity-50"
         />
-        <p className="mt-1 text-xs opacity-75">
+        <p className="mt-1 text-sm opacity-75">
           Choisissez bien : ce nom figurera sur vos factures, vos mises en demeure et, avec un
           peu de réussite, votre introduction en bourse.
         </p>
@@ -160,7 +160,7 @@ export function Etape7Immatriculation({
             </dd>
           </div>
         </dl>
-        <p className="mt-2 text-xs opacity-75">
+        <p className="mt-2 text-sm opacity-75">
           Délai d’instruction constaté : {delaiMin} à {delaiMax} semaines. Le jeu, lui,
           instruit en une frappe de tampon.
         </p>
@@ -188,7 +188,7 @@ export function Etape7Immatriculation({
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs opacity-75">
+        <p className="mt-2 text-sm opacity-75">
           Cocher ne dispense pas de faire — mais l’administration apprécie le geste.
         </p>
       </Carte>
@@ -211,7 +211,7 @@ export function Etape7Immatriculation({
                 }`}
               >
                 <span className="font-display text-base font-bold">{titre}</span>
-                <span className="text-xs leading-relaxed opacity-90">{pitch}</span>
+                <span className="text-sm leading-relaxed opacity-90">{pitch}</span>
                 <span className="chiffres mt-1 text-xs opacity-75">
                   Demande ×{nombre(parametres.multDemande)} · retards ×
                   {nombre(parametres.multProbaRetard)} · aléas ×
@@ -242,7 +242,7 @@ export function Etape7Immatriculation({
                 }`}
               >
                 <span className="font-display text-base font-bold">{titre}</span>
-                <span className="text-xs leading-relaxed opacity-90">{pitch}</span>
+                <span className="text-sm leading-relaxed opacity-90">{pitch}</span>
               </button>
             )
           })}
@@ -258,7 +258,7 @@ export function Etape7Immatriculation({
             valeur={brouillon.statutSimule !== null ? LIBELLES_STATUTS[brouillon.statutSimule] : '—'}
           />
           {(brouillon.statutSimule === 'MICRO_VL' || brouillon.statutSimule === 'EURL_IR') && (
-            <div className="text-xs leading-relaxed opacity-75">
+            <div className="text-sm leading-relaxed opacity-75">
               Option fiscale affichée au comparatif à titre pédagogique : dans cette version du
               jeu, la partie démarre au régime par défaut du statut ({LIBELLES_STATUTS[
                 brouillon.statutSimule === 'MICRO_VL' ? 'MICRO' : 'EURL_IS'
@@ -293,7 +293,7 @@ export function Etape7Immatriculation({
               />
             )}
             {flux.refusBancaire !== null && (
-              <div className="text-xs leading-relaxed text-tampon">
+              <div className="text-sm leading-relaxed text-tampon">
                 Prêt bancaire refusé — {flux.refusBancaire}. Le dossier part sans.
               </div>
             )}
@@ -332,7 +332,7 @@ export function Etape7Immatriculation({
       >
         Déposer le dossier
       </Bouton>
-      <p className="text-center text-xs opacity-70">
+      <p className="text-center text-sm opacity-70">
         Un tampon « DÉPOSÉ » sera apposé sans préavis. Ce geste est définitif — ou presque.
       </p>
     </div>

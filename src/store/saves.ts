@@ -4,6 +4,8 @@
 
 import { get, set, del } from 'idb-keyval'
 import type { EtatPartie } from '../engine/sim/state'
+import { normaliserMetaProfil } from './meta'
+import type { MetaProfil } from './meta'
 
 export const SLOTS = ['slot1', 'slot2', 'slot3', 'autosave'] as const
 export type SlotId = (typeof SLOTS)[number]
@@ -14,6 +16,9 @@ export interface EnveloppeSauvegarde {
   /** Stampée par l'UI au moment de l'export (ISO 8601) — jamais par le moteur (R5). */
   dateExport: string | null
   etat: EtatPartie
+  /** P8 — méta-progression (succès, tutoriel) embarquée dans l'export : FUSIONNÉE à l'import
+   * (jamais perdue, jamais re-débloquée). Optionnel : les exports antérieurs restent valides. */
+  metaProfil?: MetaProfil
 }
 
 export interface InfoSlot {
@@ -58,6 +63,17 @@ const CLES_RACINES_ETAT = [
 export function serialiser(etat: EtatPartie): string {
   const enveloppe: EnveloppeSauvegarde = { formatVersion: 1, dateExport: null, etat }
   return JSON.stringify(enveloppe)
+}
+
+/** Désérialise l'enveloppe complète : état de partie (strict) + méta-progression éventuelle
+ * (tolérante — une méta malformée est ignorée, l'import de la partie n'échoue pas pour ça). */
+export function deserialiserEnveloppe(json: string): {
+  etat: EtatPartie
+  metaProfil: MetaProfil | null
+} {
+  const etat = deserialiser(json)
+  const enveloppe = JSON.parse(json) as Record<string, unknown>
+  return { etat, metaProfil: normaliserMetaProfil(enveloppe['metaProfil']) }
 }
 
 export function deserialiser(json: string): EtatPartie {

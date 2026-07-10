@@ -37,7 +37,7 @@ export function GraphiqueTreso({ historique }: GraphiqueTresoProps) {
     .map((rapport) => ({ mois: `M${rapport.mois}`, treso: rapport.tresoFin }))
 
   return (
-    <Carte numero="CADRE 4" libelle="Relevé de trésorerie — 12 derniers mois">
+    <Carte numero="CADRE 4" libelle="Relevé de trésorerie — 12 derniers mois" repliable>
       {donnees.length < 2 ? (
         <p className="text-sm opacity-75">
           Le relevé s'imprimera après deux mois d'exercice révolus. L'encre est commandée.

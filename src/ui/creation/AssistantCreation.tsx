@@ -4,7 +4,7 @@
 // R2 : toutes les valeurs légales affichées viennent du moteur (simulerStatuts,
 // coutImmatriculation, evaluerDemandePret, arce) ou de LEGAL_FR_2026 — jamais de l'UI.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ARCHETYPES } from '../../data/archetypes'
 import { simulerStatuts, meilleurStatut } from '../../engine/legal/statusSimulator'
 import type { ScenarioSimulation } from '../../engine/legal/statusSimulator'
@@ -46,6 +46,13 @@ const VOLETS_INDEX = Array.from({ length: NOMBRE_VOLETS }, (_, i) => i + 1)
 export function AssistantCreation() {
   const [volet, setVolet] = useState(1)
   const [brouillon, setBrouillon] = useState<BrouillonCreation>(BROUILLON_INITIAL)
+  const signalerTutoriel = useGameStore((s) => s.signalerTutoriel)
+
+  // P8 — tutoriel : le volet 1 à l'écran est le tout premier moment de la partie
+  // (no-op si le tutoriel est fait ou qu'une étape est déjà ouverte).
+  useEffect(() => {
+    if (volet === 1) signalerTutoriel('PHASE0_VOLET_1')
+  }, [volet, signalerTutoriel])
 
   const modifier = (patch: Partial<BrouillonCreation>): void => {
     setBrouillon((avant) => ({ ...avant, ...patch }))
@@ -201,7 +208,13 @@ export function AssistantCreation() {
       </header>
 
       {volet === 1 && (
-        <Etape1Profil brouillon={brouillon} onChoisirProfil={choisirProfil} onModifier={modifier} />
+        <div data-tutoriel="creation/volet-1">
+          <Etape1Profil
+            brouillon={brouillon}
+            onChoisirProfil={choisirProfil}
+            onModifier={modifier}
+          />
+        </div>
       )}
       {volet === 2 && (
         <Etape2Archetype archetypeId={brouillon.archetypeId} onChoisir={choisirArchetype} />
@@ -269,7 +282,7 @@ export function AssistantCreation() {
         )}
       </nav>
 
-      <footer className="text-center text-xs opacity-70">
+      <footer className="text-center text-sm opacity-70">
         En cas de perte du présent formulaire, recommencez tout — comme dans la vraie vie.
       </footer>
     </main>

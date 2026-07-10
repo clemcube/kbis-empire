@@ -42,7 +42,7 @@ export function CarteSaviezVous({ id, onOuvrirCodex }: CarteSaviezVousProps) {
         </button>
       )}
       {carte.codexId === undefined && carte.source !== undefined && (
-        <p className="mt-2 text-xs opacity-75">Source : {carte.source}</p>
+        <p className="mt-2 text-sm opacity-75">Source : {carte.source}</p>
       )}
     </aside>
   )

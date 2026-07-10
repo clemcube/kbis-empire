@@ -138,14 +138,14 @@ export function Etape6Financement({
                     <MontantEuro montant={flux.capitalArce.versements[0]} />
                   </dd>
                 </div>
-                <p className="text-xs leading-relaxed opacity-75">
+                <p className="text-sm leading-relaxed opacity-75">
                   Le 2<sup>e</sup> versement ({euros(flux.capitalArce.versements[1])}) intervient
                   à mi-parcours dans la vraie vie — cette version du jeu ne le verse pas encore.
                   Le Trésor vous prie d’accepter ses excuses les plus budgétaires.
                 </p>
               </>
             ) : (
-              <p className="text-xs leading-relaxed opacity-75">
+              <p className="text-sm leading-relaxed opacity-75">
                 En maintien, ce reliquat vous sera versé mois par mois par le moteur, tant que
                 les conditions de cumul sont réunies.
               </p>

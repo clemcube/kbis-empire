@@ -15,10 +15,10 @@ const BASE =
 
 const VARIANTES: Record<VarianteBouton, string> = {
   primaire:
-    'border-marianne bg-marianne text-white shadow-[0.25rem_0.25rem_0_var(--color-ombre)] hover:bg-[#1414a0]',
+    'border-marianne bg-marianne text-white shadow-[0.25rem_0.25rem_0_var(--color-ombre)] hover:brightness-95',
   secondaire: 'border-texte bg-carte text-texte hover:bg-texte/10',
   danger:
-    'border-tampon bg-tampon text-white shadow-[0.25rem_0.25rem_0_var(--color-ombre)] hover:bg-[#c4000d]',
+    'border-tampon bg-tampon text-white shadow-[0.25rem_0.25rem_0_var(--color-ombre)] hover:brightness-95',
 }
 
 export function Bouton({ variante = 'primaire', className = '', type = 'button', ...rest }: BoutonProps) {

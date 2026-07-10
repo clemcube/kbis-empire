@@ -113,7 +113,7 @@ export function BanniereOPA({
 
       <div className="flex flex-col gap-3 border-t border-dashed border-trait pt-3 sm:flex-row sm:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <label htmlFor="opa-rachat" className="libelle-cerfa text-xs font-semibold">
+          <label htmlFor="opa-rachat" className="libelle-cerfa text-sm font-semibold">
             Rachat d'actions au prix d'offre (€)
           </label>
           {rachatEnAttente !== null ? (
@@ -127,7 +127,7 @@ export function BanniereOPA({
               <button
                 type="button"
                 onClick={onAnnulerRachat}
-                className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+                className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
               >
                 Annuler le rachat
               </button>
@@ -149,12 +149,12 @@ export function BanniereOPA({
                   type="button"
                   onClick={() => onRacheter({ montant: nombreOuZero(rachatTexte) })}
                   disabled={nombreOuZero(rachatTexte) <= 0}
-                  className="libelle-cerfa shrink-0 border-2 border-texte bg-carte px-2.5 py-1.5 text-xs font-semibold hover:bg-texte/10 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="libelle-cerfa shrink-0 border-2 border-texte bg-carte px-2.5 py-1.5 text-sm font-semibold hover:bg-texte/10 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Racheter des actions
                 </button>
               </div>
-              <p className="text-xs opacity-75">
+              <p className="text-sm opacity-75">
                 Trésorerie disponible : <MontantEuro montant={Math.max(0, treso)} /> — le moteur
                 clampera au prix d'offre, prime comprise.
               </p>
@@ -163,7 +163,7 @@ export function BanniereOPA({
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <p className="libelle-cerfa text-xs font-semibold">Chevalier blanc</p>
+          <p className="libelle-cerfa text-sm font-semibold">Chevalier blanc</p>
           {chevalierEnAttente ? (
             <div className="flex flex-col gap-1 border border-marianne bg-marianne/10 p-2 text-sm">
               <p>
@@ -174,7 +174,7 @@ export function BanniereOPA({
               <button
                 type="button"
                 onClick={onAnnulerChevalier}
-                className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+                className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
               >
                 Annuler l'appel
               </button>
@@ -185,11 +185,11 @@ export function BanniereOPA({
                 type="button"
                 onClick={onChevalier}
                 disabled={!chevalierPossible}
-                className="libelle-cerfa self-start border-2 border-texte bg-carte px-2.5 py-1.5 text-xs font-semibold hover:bg-texte/10 disabled:cursor-not-allowed disabled:opacity-50"
+                className="libelle-cerfa self-start border-2 border-texte bg-carte px-2.5 py-1.5 text-sm font-semibold hover:bg-texte/10 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Appeler un chevalier blanc
               </button>
-              <p className="text-xs opacity-75">
+              <p className="text-sm opacity-75">
                 {chevalierPossible
                   ? 'Un allié industriel reprendrait le gisement en bloc — votre réputation rassure.'
                   : `Réputation insuffisante (${reputation.toLocaleString('fr-FR', { maximumFractionDigits: 1 })}/5) : il en faut au moins ${REPUTATION_CHEVALIER_AFFICHAGE} pour qu'un allié décroche.`}

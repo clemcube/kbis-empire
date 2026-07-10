@@ -133,7 +133,7 @@ function ModaleLevee({
               onChange={(e) => setMontantTexte(e.target.value)}
               className="chiffres w-full border-2 border-texte bg-carte px-2 py-1.5 text-sm text-texte"
             />
-            <p className="mt-1 text-xs opacity-75">
+            <p className="mt-1 text-sm opacity-75">
               Le stade de financement se déduit du ticket — les fonds aiment les montants qui
               rentrent dans leurs cases.
             </p>
@@ -196,7 +196,7 @@ function ModaleLevee({
                     onLever({ montant, preMoney: preMoneyBornee })
                     onFermer()
                   }}
-                  className="border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1414a0]"
+                  className="border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:brightness-95"
                 >
                   Signer la term sheet
                 </button>
@@ -213,7 +213,7 @@ function ModaleLevee({
                   </button>
                 )}
               </div>
-              <p className="text-xs opacity-70">
+              <p className="text-sm opacity-70">
                 L'encaissement et la dilution seront actés à la clôture du mois — aucune banque
                 ne vire un vendredi soir.
               </p>
@@ -284,7 +284,7 @@ export function CapTableVue({
           <button
             type="button"
             onClick={onAnnulerLevee}
-            className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+            className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
           >
             Annuler cette levée
           </button>

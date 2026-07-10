@@ -1231,6 +1231,50 @@ du moteur sont RECOPIÉES côté présentation (le moteur reste seul juge à la 
 - **Jauge IA** : reflète le DERNIER orchestrateur sollicité (état du store) — au repos elle
   affiche « hors-ligne (règles) » même si une clé est configurée mais jamais utilisée.
 
+## Achievements & tutoriel (P8)
+
+- **Détection des succès côté STORE** (finDuMois) : la méta-progression vit hors EtatPartie
+  (IndexedDB `kbis:meta`), le moteur pur ne peut pas la lire — conséquence : les drivers
+  headless qui appellent `resoudreTour`/`avancerNMois` en direct (scripts/simulate, tests
+  moteur) ne débloquent AUCUN succès ; seuls les tours joués via le store en produisent.
+- **`rapport.achievements` volatil** : posé sur le rapport publié (`dernierRapport`), absent
+  de la copie poussée dans `etat.historique` — un succès n'entre jamais dans une sauvegarde
+  de partie ; le déterminisme R6 du rapport publié est conditionné au MÊME profil méta
+  (les tests d'intégration remettent la méta à zéro avant chaque run comparé).
+- **Raccourci « Année blanche » du mandat EC non câblé** : `mandatECDebloquable` (moteur)
+  ne voit pas la méta — le seuil réduit
+  `GUICHET_DESIGN.moisSansManquementPourMandatSiAnneeBlanche` (6) est référencé mais inerte ;
+  le câblage (injection du profil dans les décisions ou paramètre moteur borné) est un lot
+  P8 UI/moteur à part.
+- **« Contrôle blanc »** détecté par (contrôle URSSAF en attente au tour précédent) ∧ (aucun
+  décaissement `LIBELLE_REDRESSEMENT_URSSAF` ce tour) — un choix d'événement qui éviterait le
+  contrôle sans l'appliquer compterait comme blanc (approximation assumée, design).
+- **« Casier vierge »** : scan des libellés de sanction (`/énalité|ajoration|edressement/`)
+  sur les décaissements de l'historique + relevé déclaratif propre — évalué UNIQUEMENT à la
+  fin d'un SPRINT (jamais en EMPIRE, qui n'a pas de fin heureuse détectable).
+- **« Premier bénéfice »** assis sur `resultatCumuleAnnee` (résultat fiscal approché du
+  moteur), pas sur un résultat comptable ; « Premier euro » sur le CA encaissé.
+- **Auto-signaux du tutoriel** : le store signale PREMIER_TOUR, PREMIER_RAPPORT,
+  PREMIER_EVENEMENT et PREMIER_SAVIEZ_VOUS ; les cinq déclencheurs UI (PHASE0_VOLET_1,
+  PREMIERE_BANNETTE, PREMIER_PARAPHEUR, PREMIERE_ECHEANCE_URSSAF, PREMIERE_FIN_DE_MOIS)
+  sont câblés par le lot da-ui (`AssistantCreation` volet 1, effet de montage du `Cockpit`).
+  Le « saut avant » reste le filet : une étape jamais signalée est simplement sautée,
+  pas bloquante.
+- **Périmètre du test d'intégration P8 (QA)** : trajectoire golden seed 20260710 (food-truck
+  MICRO DECOUVERTE, décisions scriptées prix constant + relances) — premier pli URSSAF signé
+  au tour 4 (90 jours R613-8), premier événement au tour 3, dernière étape (saviez-vous) au
+  tour 11 ; les signaux UI y sont joués par le driver comme le ferait le cockpit (les
+  composants réels sont couverts par `tests/ui/p8.test.tsx`). La preuve « zéro RNG » de la
+  détection est comportementale : une méta déjà PLEINE (rien à détecter) produit un état
+  final octet à octet identique au profil vierge.
+- **Méta chargée paresseusement** : avant `initialiserMetaProfil()` (accueil ou premier
+  finDuMois), `tutorielFait` vaut false par défaut — un vétéran pourrait apercevoir l'étape 1
+  si l'UI entrait en phase 0 sans passer par l'accueil ; finDuMois, lui, ATTEND toujours la
+  méta avant de détecter (jamais de re-déblocage).
+- **Import JSON = fusion de méta** : importer la partie d'un autre joueur fusionne aussi ses
+  succès dans le profil local (union, jamais d'écrasement) — assumé : l'export est un outil
+  de sauvegarde personnelle, pas un anti-triche.
+
 ## Périmètre
 
 - Année légale figée : 2026 (pas d'évolution des barèmes en cours de partie, sauf trajectoires

@@ -211,6 +211,9 @@ interface JournalRun {
  *  l'état courant — deux exécutions produisent exactement la même trajectoire (R6). Aucun
  *  patch ne touche la trésorerie de la MÈRE : la réconciliation reste chaînée de bout en bout. */
 async function jouerRun(): Promise<JournalRun> {
+  // P8 — méta-progression remise à zéro : deux runs « identiques » doivent partir du même
+  // profil (même seed + même méta ⇒ même run, achievements du rapport compris — R6).
+  await clear()
   useGameStore.setState(useGameStore.getInitialState(), true)
   useGameStore.getState().nouvellePartie(CONFIG_EMPIRE)
   useGameStore.setState({ etat: monterEnActe3(etatCourant()) })

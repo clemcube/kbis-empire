@@ -51,7 +51,7 @@ export function ImplantationEtrangere({
 
   if (enAttente !== null) {
     return (
-      <Carte numero="CADRE 18" libelle="Implantation à l'étranger — constitution de filiale">
+      <Carte numero="CADRE 18" libelle="Implantation à l'étranger — constitution de filiale" repliable>
         <div className="flex flex-col gap-1 border border-marianne bg-marianne/10 p-2 text-sm">
           <p>
             <span className="libelle-cerfa font-semibold">Au parapheur :</span> constitution
@@ -63,7 +63,7 @@ export function ImplantationEtrangere({
           <button
             type="button"
             onClick={onAnnuler}
-            className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+            className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
           >
             Annuler l'implantation
           </button>
@@ -73,10 +73,10 @@ export function ImplantationEtrangere({
   }
 
   return (
-    <Carte numero="CADRE 18" libelle="Implantation à l'étranger — constitution de filiale">
+    <Carte numero="CADRE 18" libelle="Implantation à l'étranger — constitution de filiale" repliable>
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
-          <label htmlFor="implantation-pays" className="libelle-cerfa text-xs font-semibold">
+          <label htmlFor="implantation-pays" className="libelle-cerfa text-sm font-semibold">
             Pays d'implantation
           </label>
           <select
@@ -137,7 +137,7 @@ export function ImplantationEtrangere({
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <label htmlFor="implantation-capital" className="libelle-cerfa text-xs font-semibold">
+            <label htmlFor="implantation-capital" className="libelle-cerfa text-sm font-semibold">
               Dotation en capital (€)
             </label>
             <input
@@ -161,7 +161,7 @@ export function ImplantationEtrangere({
             Constituer la filiale
           </button>
         </div>
-        <p className="text-xs opacity-70">
+        <p className="text-sm opacity-70">
           La dotation et les frais d'implantation seront décaissés à la clôture du mois ; la
           production démarre en {params.devise}, convertie chaque mois au cours du marché. On
           n'exporte pas la paperasse française, on en découvre une nouvelle.

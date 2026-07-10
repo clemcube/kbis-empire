@@ -111,7 +111,7 @@ export function DialogueNAO({
                 <button
                   type="button"
                   onClick={onRetirer}
-                  className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+                  className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
                 >
                   Retirer la proposition
                 </button>
@@ -129,7 +129,7 @@ export function DialogueNAO({
                       prime: Math.min(bornes.primeMax, Math.max(0, prime)),
                     })
                   }
-                  className="border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1414a0]"
+                  className="border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:brightness-95"
                 >
                   Envoyer la proposition
                 </button>

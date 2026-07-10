@@ -199,11 +199,11 @@ export function Etape4Statut({
                 </div>
               </dl>
               {resultat.motifIneligibilite !== null && (
-                <p className="mt-2 text-xs leading-relaxed text-tampon">
+                <p className="mt-2 text-sm leading-relaxed text-tampon">
                   {resultat.motifIneligibilite}
                 </p>
               )}
-              <details className="mt-2 text-xs">
+              <details className="mt-2 text-sm">
                 <summary className="cursor-pointer font-semibold">
                   {resultat.alertes.length} mention(s) au dossier
                 </summary>
@@ -292,7 +292,7 @@ export function Etape4Statut({
           const detail = resultats.find((r) => r.statut === statutDetaille)
           if (detail === undefined) return null
           return (
-            <aside className="mt-3 border-2 border-dashed border-trait p-3 text-xs">
+            <aside className="mt-3 border-2 border-dashed border-trait p-3 text-sm">
               <h4 className="libelle-cerfa mb-1 text-sm font-semibold">
                 Mentions portées au dossier — {LIBELLES_STATUTS[detail.statut]}
               </h4>
@@ -345,7 +345,7 @@ export function Etape4Statut({
                 </span>
               </label>
             </div>
-            <p className="mt-2 text-xs opacity-75">
+            <p className="mt-2 text-sm opacity-75">
               Modifiable une fois par an, en décembre, pour l’année suivante — comme au vrai
               guichet.
             </p>

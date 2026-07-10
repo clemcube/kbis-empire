@@ -102,7 +102,7 @@ export function BanniereProcedure({
           <button
             type="button"
             onClick={onAnnulerOuverture}
-            className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+            className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
           >
             Annuler le dépôt
           </button>
@@ -111,7 +111,7 @@ export function BanniereProcedure({
         <button
           type="button"
           onClick={onOuvrirProcedure}
-          className="self-start border-2 border-tampon bg-tampon px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:bg-[#b8000c]"
+          className="self-start border-2 border-tampon bg-tampon px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:brightness-95"
         >
           Déposer le bilan (redressement judiciaire)
         </button>

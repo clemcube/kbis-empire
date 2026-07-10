@@ -104,7 +104,7 @@ function LigneFiliale({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <label
             htmlFor={`fees-${filiale.id}`}
-            className="libelle-cerfa text-xs font-semibold"
+            className="libelle-cerfa text-sm font-semibold"
           >
             Management fees mensuels (€) — {filiale.nom}
           </label>
@@ -126,7 +126,7 @@ function LigneFiliale({
               }
               disabled={feesAuParapheur}
               aria-label={`Fixer les management fees — ${filiale.nom}`}
-              className="libelle-cerfa shrink-0 border-2 border-texte bg-carte px-2.5 py-1.5 text-xs font-semibold hover:bg-texte/10 disabled:cursor-not-allowed disabled:opacity-50"
+              className="libelle-cerfa shrink-0 border-2 border-texte bg-carte px-2.5 py-1.5 text-sm font-semibold hover:bg-texte/10 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Fixer les fees
             </button>
@@ -136,7 +136,7 @@ function LigneFiliale({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <label
             htmlFor={`dividende-${filiale.id}`}
-            className="libelle-cerfa text-xs font-semibold"
+            className="libelle-cerfa text-sm font-semibold"
           >
             Dividende à remonter (€) — {filiale.nom}
           </label>
@@ -161,7 +161,7 @@ function LigneFiliale({
               }
               disabled={dividendeAuParapheur}
               aria-label={`Remonter un dividende — ${filiale.nom}`}
-              className="libelle-cerfa shrink-0 border-2 border-texte bg-carte px-2.5 py-1.5 text-xs font-semibold hover:bg-texte/10 disabled:cursor-not-allowed disabled:opacity-50"
+              className="libelle-cerfa shrink-0 border-2 border-texte bg-carte px-2.5 py-1.5 text-sm font-semibold hover:bg-texte/10 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Remonter un dividende
             </button>
@@ -179,7 +179,7 @@ function LigneFiliale({
           <button
             type="button"
             onClick={onAnnulerFees}
-            className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+            className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
           >
             Annuler ces fees
           </button>
@@ -197,7 +197,7 @@ function LigneFiliale({
           <button
             type="button"
             onClick={onAnnulerDividende}
-            className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+            className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
           >
             Annuler ce dividende
           </button>
@@ -280,7 +280,7 @@ export function HoldingFiliales({
             <button
               type="button"
               onClick={onAnnulerOptionIF}
-              className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+              className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
             >
               Annuler l'option
             </button>

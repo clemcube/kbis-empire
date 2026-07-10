@@ -196,17 +196,17 @@ function FormulaireReponse({
     <div className="flex flex-col gap-3 border-t border-dashed border-trait pt-3">
       {d.type === 'PRET' && (
         <div className="flex flex-col gap-2">
-          <p className="text-xs opacity-75">
-            La banque prête au plus <MontantEuro montant={d.bornes.montantMax} className="text-xs" /> ;
+          <p className="text-sm opacity-75">
+            La banque prête au plus <MontantEuro montant={d.bornes.montantMax} className="text-sm" /> ;
             taux entre {pourcentage(d.bornes.tauxAnnuelMin)} et {pourcentage(d.bornes.tauxAnnuelMax)} —
             fourchette figée à l'ouverture du dossier.
           </p>
-          <label htmlFor="nego-montant" className="text-xs opacity-85">
+          <label htmlFor="nego-montant" className="text-sm opacity-85">
             Montant sollicité (€)
           </label>
           <input id="nego-montant" type="number" inputMode="decimal" min={0} step="any"
             value={champ1} onChange={(e) => setChamp1(e.target.value)} className={CHAMP} />
-          <label htmlFor="nego-duree" className="text-xs opacity-85">
+          <label htmlFor="nego-duree" className="text-sm opacity-85">
             Durée (mois) — de {d.bornes.dureeMoisMin} à {d.bornes.dureeMoisMax}
           </label>
           <input id="nego-duree" type="number" inputMode="numeric" min={d.bornes.dureeMoisMin}
@@ -216,17 +216,17 @@ function FormulaireReponse({
       )}
       {d.type === 'NAO' && (
         <div className="flex flex-col gap-2">
-          <p className="text-xs opacity-75">
+          <p className="text-sm opacity-75">
             Fourchette sur la table : augmentation de {pourcentage(d.bornes.augmentationMin)} à{' '}
             {pourcentage(d.bornes.augmentationMax)}, prime jusqu'à{' '}
-            <MontantEuro montant={d.bornes.primeMax} className="text-xs" /> par ETP.
+            <MontantEuro montant={d.bornes.primeMax} className="text-sm" /> par ETP.
           </p>
-          <label htmlFor="nego-augmentation" className="text-xs opacity-85">
+          <label htmlFor="nego-augmentation" className="text-sm opacity-85">
             Augmentation générale proposée (fraction, ex. 0,02)
           </label>
           <input id="nego-augmentation" type="number" inputMode="decimal" min={0} step="any"
             value={champ1} onChange={(e) => setChamp1(e.target.value)} className={CHAMP} />
-          <label htmlFor="nego-prime" className="text-xs opacity-85">
+          <label htmlFor="nego-prime" className="text-sm opacity-85">
             Prime par ETP (€)
           </label>
           <input id="nego-prime" type="number" inputMode="decimal" min={0} step="any"
@@ -235,13 +235,13 @@ function FormulaireReponse({
       )}
       {d.type === 'TERM_SHEET' && (
         <div className="flex flex-col gap-2">
-          <p className="text-xs opacity-75">
-            Ticket de <MontantEuro montant={d.demande.montant} className="text-xs" /> (fixé à
+          <p className="text-sm opacity-75">
+            Ticket de <MontantEuro montant={d.demande.montant} className="text-sm" /> (fixé à
             l'ouverture) — valorisation pré-money négociable entre{' '}
-            <MontantEuro montant={d.bornes.valoPreMin} className="text-xs" /> et{' '}
-            <MontantEuro montant={d.bornes.valoPreMax} className="text-xs" />.
+            <MontantEuro montant={d.bornes.valoPreMin} className="text-sm" /> et{' '}
+            <MontantEuro montant={d.bornes.valoPreMax} className="text-sm" />.
           </p>
-          <label htmlFor="nego-premoney" className="text-xs opacity-85">
+          <label htmlFor="nego-premoney" className="text-sm opacity-85">
             Valorisation pré-money proposée (€)
           </label>
           <input id="nego-premoney" type="number" inputMode="decimal" min={0} step="any"
@@ -250,17 +250,17 @@ function FormulaireReponse({
       )}
       {d.type === 'FOURNISSEUR' && (
         <div className="flex flex-col gap-2">
-          <p className="text-xs opacity-75">
+          <p className="text-sm opacity-75">
             Remise négociable jusqu'à {pourcentage(d.bornes.remiseMaxPct)} ; délai de règlement
             plafonné à {d.bornes.delaiPaiementMaxJours} jours — le maximum légal, aucun
             fournisseur du jeu ne signe hors la loi.
           </p>
-          <label htmlFor="nego-remise" className="text-xs opacity-85">
+          <label htmlFor="nego-remise" className="text-sm opacity-85">
             Remise demandée (fraction, ex. 0,05)
           </label>
           <input id="nego-remise" type="number" inputMode="decimal" min={0} step="any"
             value={champ1} onChange={(e) => setChamp1(e.target.value)} className={CHAMP} />
-          <label htmlFor="nego-delai" className="text-xs opacity-85">
+          <label htmlFor="nego-delai" className="text-sm opacity-85">
             Délai de paiement demandé (jours)
           </label>
           <input id="nego-delai" type="number" inputMode="numeric" min={0} step={1}
@@ -268,7 +268,7 @@ function FormulaireReponse({
         </div>
       )}
 
-      <label htmlFor="nego-texte" className="text-xs opacity-85">
+      <label htmlFor="nego-texte" className="text-sm opacity-85">
         {d.type === 'INTERVIEW'
           ? 'Votre réponse à la question — chaque mot peut se retrouver entre guillemets'
           : 'Un mot d’accompagnement (facultatif)'}
@@ -359,7 +359,7 @@ export function SalleNegociation({ onSignerIssue }: SalleNegociationProps) {
           </button>
         </header>
 
-        <p className="mb-2 text-xs opacity-75">
+        <p className="mb-2 text-sm opacity-75">
           <span className="libelle-cerfa font-semibold">Échanges restants : </span>
           <span className="chiffres" data-testid="echanges-restants">
             {session.echangesRestants}
@@ -405,7 +405,7 @@ export function SalleNegociation({ onSignerIssue }: SalleNegociationProps) {
             <Bouton variante="primaire" onClick={signer} className="self-start text-sm">
               Signer au parapheur
             </Bouton>
-            <p className="text-xs opacity-70">
+            <p className="text-sm opacity-70">
               La signature part au parapheur de direction — le moteur appliquera (et re-bornera)
               la décision à la clôture du mois.
             </p>

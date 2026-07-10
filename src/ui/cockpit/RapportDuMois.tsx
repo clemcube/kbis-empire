@@ -43,7 +43,12 @@ function TableauFlux({ titre, lignes, total, signe }: {
 export function RapportDuMois({ rapport }: RapportDuMoisProps) {
   if (rapport === null) {
     return (
-      <Carte numero="CADRE 2" libelle="Rapport mensuel de gestion">
+      <Carte
+        numero="CADRE 2"
+        libelle="Rapport mensuel de gestion"
+        repliable
+        ancreTutoriel="cockpit/rapport"
+      >
         <p className="text-sm opacity-75">
           Premier mois d'exercice en cours — le rapport tombera à la clôture, comme tout
           le reste.
@@ -52,10 +57,19 @@ export function RapportDuMois({ rapport }: RapportDuMoisProps) {
     )
   }
 
+  const nbAlertes = rapport.alertes.length + rapport.echeancesImpayees.length
+
   return (
     <Carte
       numero="CADRE 2"
       libelle={`Rapport mensuel de gestion — ${libelleMoisJeu(rapport.moisCalendaire, rapport.annee, rapport.mois)}`}
+      repliable
+      ancreTutoriel="cockpit/rapport"
+      pastille={
+        nbAlertes > 0
+          ? { texte: `${nbAlertes} alerte${nbAlertes > 1 ? 's' : ''}`, alerte: true }
+          : null
+      }
     >
       {rapport.alertes.length > 0 && (
         <ul className="mb-3 flex flex-col gap-1" aria-label="Alertes du mois">

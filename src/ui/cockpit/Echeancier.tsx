@@ -14,7 +14,17 @@ export interface EcheancierProps {
 
 export function Echeancier({ echeances, bfr }: EcheancierProps) {
   return (
-    <Carte numero="CADRE 3" libelle="Échéancier du mois en cours">
+    <Carte
+      numero="CADRE 3"
+      libelle="Échéancier du mois en cours"
+      repliable
+      ancreTutoriel="cockpit/echeancier"
+      pastille={
+        echeances.length > 0
+          ? { texte: `${echeances.length} échéance${echeances.length > 1 ? 's' : ''}` }
+          : null
+      }
+    >
       {echeances.length === 0 ? (
         <p className="text-sm opacity-75">
           Aucune échéance à honorer ce mois-ci. Savourez : c'est statistiquement rare.

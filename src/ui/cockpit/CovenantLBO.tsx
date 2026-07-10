@@ -134,7 +134,7 @@ export function CovenantLBO({
               <button
                 type="button"
                 onClick={onAnnulerWaiver}
-                className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+                className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
               >
                 Annuler la demande
               </button>
@@ -143,14 +143,14 @@ export function CovenantLBO({
             <button
               type="button"
               onClick={onDemanderWaiver}
-              className="self-start border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1414a0]"
+              className="self-start border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:brightness-95"
             >
               Négocier un waiver
             </button>
           )}
         </div>
       ) : (
-        <p className="text-xs opacity-70">
+        <p className="text-sm opacity-70">
           Le covenant est testé à chaque clôture tant que la dette senior court. Deux bris
           consécutifs sans waiver, et la holding change de mains — c'est écrit petit, mais
           c'est écrit.

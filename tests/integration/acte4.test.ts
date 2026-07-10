@@ -101,6 +101,9 @@ interface JournalRun {
 /** Pilote DÉTERMINISTE : chaque décision et chaque patch d'état est une fonction pure de
  *  l'état courant — deux exécutions produisent exactement la même trajectoire (R6). */
 async function jouerRun(): Promise<JournalRun> {
+  // P8 — méta-progression remise à zéro : deux runs « identiques » doivent partir du même
+  // profil (même seed + même méta ⇒ même run, achievements du rapport compris — R6).
+  await clear()
   useGameStore.setState(useGameStore.getInitialState(), true)
   useGameStore.getState().nouvellePartie(CONFIG_GROUPE)
   useGameStore.setState({ etat: monterEnActe3(etatCourant()) })

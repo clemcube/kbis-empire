@@ -50,7 +50,7 @@ export function Etape3Marche({ archetype }: Etape3MarcheProps) {
                   </span>
                 )}
               </div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                 <span>
                   <span className="libelle-cerfa font-semibold">Demande : </span>
                   <span className="chiffres">{nombre(segment.tailleUnitesMois)}</span> unités / mois
@@ -78,7 +78,7 @@ export function Etape3Marche({ archetype }: Etape3MarcheProps) {
                   {LIBELLES_CONCURRENTS[concurrent.type]}
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
                 <span>
                   <span className="libelle-cerfa font-semibold">Prix : </span>
                   <span className="chiffres">{eurosPrecis(concurrent.prix)}</span>

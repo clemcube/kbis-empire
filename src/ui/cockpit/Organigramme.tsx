@@ -68,7 +68,7 @@ function PosteVacant({
     <div className="flex flex-col gap-2 border-2 border-dashed border-trait p-3">
       <p className="libelle-cerfa text-xs font-semibold opacity-75">{LIBELLES_POSTES[poste]}</p>
       <p className="text-sm font-semibold opacity-85">Poste à pourvoir</p>
-      <p className="text-xs opacity-70">En attendant, l'intérim de la fonction est assuré par vous.</p>
+      <p className="text-sm opacity-70">En attendant, l'intérim de la fonction est assuré par vous.</p>
       {recrutementNom !== null ? (
         <div className="flex flex-col gap-1 border border-marianne bg-marianne/10 p-2 text-sm">
           <p>
@@ -78,7 +78,7 @@ function PosteVacant({
           <button
             type="button"
             onClick={onAnnulerRecrutement}
-            className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+            className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
           >
             Annuler ce recrutement
           </button>
@@ -89,7 +89,7 @@ function PosteVacant({
           onClick={onOuvrirCandidatures}
           disabled={nbCandidats === 0}
           aria-label={`Consulter les candidatures — ${LIBELLES_POSTES[poste]}`}
-          className="libelle-cerfa self-start border-2 border-texte bg-carte px-2.5 py-1 text-xs font-semibold hover:bg-texte/10 disabled:cursor-not-allowed disabled:opacity-50"
+          className="libelle-cerfa self-start border-2 border-texte bg-carte px-2.5 py-1 text-sm font-semibold hover:bg-texte/10 disabled:cursor-not-allowed disabled:opacity-50"
         >
           Consulter les candidatures ({nbCandidats})
         </button>
@@ -161,7 +161,7 @@ function ModaleCandidatures({
                   type="button"
                   onClick={() => onRecruter(candidat.id)}
                   aria-label={`Recruter ${candidat.nom}`}
-                  className="border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1414a0]"
+                  className="border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:brightness-95"
                 >
                   Recruter
                 </button>
@@ -169,7 +169,7 @@ function ModaleCandidatures({
             ))}
           </ul>
         )}
-        <p className="mt-3 text-xs opacity-70">
+        <p className="mt-3 text-sm opacity-70">
           La promesse d'embauche part au parapheur : le contrat sera signé à la clôture du mois.
           Les candidats non retenus ne reviennent pas — ils ont leur fierté.
         </p>
@@ -208,7 +208,7 @@ export function Organigramme({
       <div className="mb-3 border-2 border-texte bg-carte p-3">
         <p className="libelle-cerfa text-xs font-semibold opacity-75">Direction générale</p>
         <p className="font-display text-base font-bold">Vous — fondateur et dirigeant</p>
-        <p className="text-xs opacity-70">{nomEntreprise} — responsable de tout, y compris du reste.</p>
+        <p className="text-sm opacity-70">{nomEntreprise} — responsable de tout, y compris du reste.</p>
       </div>
 
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">

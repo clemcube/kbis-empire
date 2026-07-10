@@ -159,7 +159,7 @@ export function GestionSauvegardes({ onFermer }: GestionSauvegardesProps) {
                       )}
                     </p>
                   ) : (
-                    <p className="opacity-60">Emplacement vide — aucun dossier déposé</p>
+                    <p className="opacity-70">Emplacement vide — aucun dossier déposé</p>
                   )}
                 </div>
                 {slot !== 'autosave' && (
@@ -209,7 +209,7 @@ export function GestionSauvegardes({ onFermer }: GestionSauvegardesProps) {
               className="border-2 border-dashed border-trait p-2 text-sm file:mr-3 file:border-2 file:border-texte file:bg-carte file:px-2 file:py-1 file:font-semibold file:text-texte"
             />
           </label>
-          <p className="text-xs opacity-70">
+          <p className="text-sm opacity-70">
             L'import remplace la partie en cours sans sommation préalable. Exportez d'abord si
             vous tenez à elle.
           </p>

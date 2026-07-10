@@ -55,6 +55,7 @@ import {
   LIBELLE_HONORAIRES_CAC,
   carteSaviezVousDuMois,
 } from './saviezVous'
+import { LIBELLE_TOP_UP_PILIER2 } from './achievements'
 import {
   appliquerEffets,
   embargoActif,
@@ -315,8 +316,8 @@ const OPA_RAFLE_MENSUELLE_MAX = 0.35
 const OPA_REPUTATION_CHEVALIER_BLANC = 4
 const NOM_INITIATEUR_OPA = 'Initiateur OPA (concurrent)'
 const NOM_CHEVALIER_BLANC = 'Chevalier blanc'
-/** Libellés pivots des flux acte V. */
-const LIBELLE_TOP_UP_PILIER2 = 'Impôt complémentaire Pilier 2 (imposition minimale mondiale)'
+/** Libellés pivots des flux acte V — LIBELLE_TOP_UP_PILIER2 : importé de ./achievements
+ * (point de vérité partagé émission ↔ détection des succès, même patron que saviezVous). */
 const LIBELLE_COTATION = 'Frais annuels de cotation (Euronext, services titres, information réglementée)'
 // LIBELLE_HONORAIRES_CAC / ID_EFFET_GREVE_NAO : importés de ./saviezVous (point de vérité
 // partagé émission ↔ détection pédagogique).
@@ -1927,7 +1928,10 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     delete guichetTour.echeancesEnAttente
   }
   // Honoraires du mandat EC : barème courant du régime, échéance CHARGES_FIXES au jour 1.
+  // P8 — le compteur de fidélité du mandat (succès « mandat-de-confiance ») s'incrémente à
+  // chaque clôture sous mandat ; la résiliation supprime le mandat, donc remet à zéro.
   if (guichetTour.mandatEC?.actif === true) {
+    guichetTour.mandatEC.moisConsecutifsActifs = (guichetTour.mandatEC.moisConsecutifsActifs ?? 0) + 1
     guichetTour.mandatEC.honorairesMensuels = honorairesECDuMois(e)
     echeancesGuichet.push({
       jour: 1,

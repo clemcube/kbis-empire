@@ -106,7 +106,7 @@ function DossierCible({
       </p>
 
       <div className="flex flex-col gap-1 border-t border-dashed border-trait pt-3">
-        <label htmlFor={`dd-budget-${cible.id}`} className="libelle-cerfa text-xs font-semibold">
+        <label htmlFor={`dd-budget-${cible.id}`} className="libelle-cerfa text-sm font-semibold">
           Budget d'audit (€) — {cible.nom}
         </label>
         <div className="flex gap-2">
@@ -125,12 +125,12 @@ function DossierCible({
             onClick={() => onLancerDD({ cibleId: cible.id, budget: nombreOuZero(budgetTexte) })}
             disabled={ddAuParapheur}
             aria-label={`Lancer la due diligence — ${cible.nom}`}
-            className="libelle-cerfa shrink-0 border-2 border-texte bg-carte px-2.5 py-1.5 text-xs font-semibold hover:bg-texte/10 disabled:cursor-not-allowed disabled:opacity-50"
+            className="libelle-cerfa shrink-0 border-2 border-texte bg-carte px-2.5 py-1.5 text-sm font-semibold hover:bg-texte/10 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Due diligence
           </button>
         </div>
-        <p className="text-xs opacity-75">
+        <p className="text-sm opacity-75">
           Plus le budget est épais, plus les squelettes sortent des placards avant la
           signature. Un audit gratuit entend surtout des rumeurs.
         </p>
@@ -146,7 +146,7 @@ function DossierCible({
           <button
             type="button"
             onClick={onAnnulerDD}
-            className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+            className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
           >
             Annuler cet audit
           </button>
@@ -158,7 +158,7 @@ function DossierCible({
           <div className="flex flex-col gap-1">
             <label
               htmlFor={`offre-montant-${cible.id}`}
-              className="libelle-cerfa text-xs font-semibold"
+              className="libelle-cerfa text-sm font-semibold"
             >
               Montant de l'offre (€) — {cible.nom}
             </label>
@@ -176,7 +176,7 @@ function DossierCible({
           <div className="flex flex-col gap-1">
             <label
               htmlFor={`offre-earnout-${cible.id}`}
-              className="libelle-cerfa text-xs font-semibold"
+              className="libelle-cerfa text-sm font-semibold"
             >
               Earn-out (% du prix, optionnel) — {cible.nom}
             </label>
@@ -191,7 +191,7 @@ function DossierCible({
               onChange={(e) => setEarnOutTexte(e.target.value)}
               className="chiffres w-full border-2 border-texte bg-carte px-2 py-1.5 text-sm"
             />
-            <p className="text-xs opacity-75">
+            <p className="text-sm opacity-75">
               0 à {EARN_OUT_PCT_MAX_AFFICHAGE} % du prix différés — le cédant reste motivé,
               votre trésorerie respire.
             </p>
@@ -223,7 +223,7 @@ function DossierCible({
             <div className="ml-6 flex flex-col gap-1">
               <label
                 htmlFor={`lbo-levier-${cible.id}`}
-                className="libelle-cerfa text-xs font-semibold"
+                className="libelle-cerfa text-sm font-semibold"
               >
                 Levier (× EBITDA) — {cible.nom}
               </label>
@@ -238,7 +238,7 @@ function DossierCible({
                 onChange={(e) => setLevierTexte(e.target.value)}
                 className="chiffres w-full max-w-40 border-2 border-texte bg-carte px-2 py-1.5 text-sm"
               />
-              <p className="text-xs opacity-75">
+              <p className="text-sm opacity-75">
                 Levier borné entre{' '}
                 <span className="chiffres">{levierMin.toLocaleString('fr-FR')}</span> et{' '}
                 <span className="chiffres">{levierMax.toLocaleString('fr-FR')}</span> ×
@@ -263,7 +263,7 @@ function DossierCible({
             <button
               type="button"
               onClick={onAnnulerOffre}
-              className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+              className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
             >
               Annuler cette offre
             </button>
@@ -274,13 +274,13 @@ function DossierCible({
             onClick={deposerOffre}
             disabled={offreEnAttente !== null}
             aria-label={`Faire une offre — ${cible.nom}`}
-            className="self-start border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1414a0] disabled:cursor-not-allowed disabled:opacity-50"
+            className="self-start border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Faire une offre
           </button>
         )}
         {offreEnAttente !== null && !offreAuParapheur && (
-          <p className="text-xs opacity-75">
+          <p className="text-sm opacity-75">
             Une offre est déjà au parapheur sur un autre dossier — une seule offre ferme par
             mois, le notaire n'a que deux mains.
           </p>
@@ -345,7 +345,7 @@ export function PipelineMA({
           </ul>
         </div>
       )}
-      <p className="mt-3 text-xs opacity-70">
+      <p className="mt-3 text-sm opacity-70">
         Rappel de place : une offre trop en dessous du prix demandé revient signée « sans
         rapport avec la qualité de l'actif ». Le cédant a sa fierté, et un autre acheteur.
       </p>

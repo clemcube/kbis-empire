@@ -39,7 +39,7 @@ export function Curseur({ libelle, bornes, valeur, onChange, formater, aide }: C
         <span className="chiffres">{formater(bornes.min)}</span>
         <span className="chiffres">{formater(bornes.max)}</span>
       </div>
-      {aide !== undefined && <p className="text-xs leading-relaxed opacity-75">{aide}</p>}
+      {aide !== undefined && <p className="text-sm leading-relaxed opacity-75">{aide}</p>}
     </div>
   )
 }

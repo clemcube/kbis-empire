@@ -11,6 +11,7 @@ import type { Directeur, PosteDirecteur } from '../org/orgchart'
 import { LEGAL_FR_2026 } from '../../data/legalFR2026'
 import { COUNTRIES_2026, type CodePays } from '../../data/countries2026'
 import { TIRAGE_EVENEMENTS } from '../../data/events'
+import { LIBELLE_REDRESSEMENT_URSSAF } from '../sim/achievements'
 
 // ————————————————————————————————— Types —————————————————————————————————
 
@@ -446,7 +447,7 @@ export function appliquerEffets(input: {
           const redressement = montantRedressement(base)
           etat.treso -= redressement
           etat.irregularites.cotisationsEludees = 0
-          lignes.push({ libelle: 'Redressement URSSAF — majorations et intérêts de retard', montant: -redressement })
+          lignes.push({ libelle: LIBELLE_REDRESSEMENT_URSSAF, montant: -redressement })
         }
         break
       }

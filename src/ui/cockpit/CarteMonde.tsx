@@ -199,7 +199,7 @@ function VignettePays({
       )}
 
       {alerteRetenue !== undefined && (
-        <p className="border-l-4 border-surligneur bg-surligneur/15 px-2 py-1 text-xs">
+        <p className="border-l-4 border-surligneur bg-surligneur/15 px-2 py-1 text-sm">
           {alerteRetenue}
         </p>
       )}

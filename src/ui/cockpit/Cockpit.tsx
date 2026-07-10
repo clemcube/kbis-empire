@@ -14,7 +14,7 @@
 // echeancesDuMois, calculerBFR, acteCourant, ratioDetteNetteEbitda…) — l'UI n'invente ni ne
 // recalcule rien (R1/R2).
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ContexteNegociation, IssueNegociation } from '../../ai/negociation'
 import { ARCHETYPES } from '../../data/archetypes'
 import type { CodexId } from '../../data/codex'
@@ -47,7 +47,11 @@ import { HoldingFiliales } from './HoldingFiliales'
 import { ImplantationEtrangere } from './ImplantationEtrangere'
 import { Organigramme, LIBELLES_POSTES } from './Organigramme'
 import { PanneauDecisions } from './PanneauDecisions'
-import { ParapheurDeclaratif, declarationsEnAttenteDeSignature } from './ParapheurDeclaratif'
+import {
+  ParapheurDeclaratif,
+  declarationsEnAttenteDeSignature,
+  plisAffichesAuParapheur,
+} from './ParapheurDeclaratif'
 import { PipelineMA } from './PipelineMA'
 import { PolitiquesDelegation } from './PolitiquesDelegation'
 import { RapportDuMois } from './RapportDuMois'
@@ -254,6 +258,8 @@ export function Cockpit() {
   const negociation = useGameStore((s) => s.negociation)
   const ouvrirNegociation = useGameStore((s) => s.ouvrirNegociation)
   const ia = useGameStore((s) => s.ia)
+  const signalerTutoriel = useGameStore((s) => s.signalerTutoriel)
+  const etapeTutorielOuverte = useGameStore((s) => s.tutorielEtapeAffichee)
   const [registreOuvert, setRegistreOuvert] = useState(false)
   const [onglet, setOnglet] = useState<Onglet>('GUICHET')
   const [direction, setDirection] = useState<DecisionsDirection>({})
@@ -261,6 +267,25 @@ export function Cockpit() {
   const [clotureRetenue, setClotureRetenue] = useState<DecisionsMensuelles | null>(null)
   /** Codex « Permis d'entreprendre » : null = fermé, sinon la fiche à ouvrir (null = liste). */
   const [codex, setCodex] = useState<{ fiche: CodexId | null } | null>(null)
+
+  // P8 — signaux du tutoriel côté UI : chaque « première fois » VISIBLE au cockpit est
+  // signalée dans l'ordre pédagogique de la séquence. signalerTutoriel est un no-op hors
+  // DECOUVERTE, tutoriel fait ou bulle déjà ouverte — le premier signal applicable ouvre sa
+  // bulle, les suivants retombent et seront retentés à la fermeture de l'étape (l'effet se
+  // rejoue quand `tutorielEtapeAffichee` change). Aucun montant, aucune règle : des moments.
+  useEffect(() => {
+    if (etat === null) return
+    signalerTutoriel('PREMIERE_BANNETTE')
+    if (plisAffichesAuParapheur(etat).length > 0) signalerTutoriel('PREMIER_PARAPHEUR')
+    if (echeancesDuMois(etat).some((echeance) => echeance.type === 'URSSAF')) {
+      signalerTutoriel('PREMIERE_ECHEANCE_URSSAF')
+    }
+    signalerTutoriel('PREMIERE_FIN_DE_MOIS')
+    // Renforts des auto-signaux du store (retombés si une bulle était ouverte à la clôture).
+    if (dernierRapport !== null) signalerTutoriel('PREMIER_RAPPORT')
+    if (etat.evenementsEnAttente.length > 0) signalerTutoriel('PREMIER_EVENEMENT')
+    if (dernierRapport?.saviezVous !== undefined) signalerTutoriel('PREMIER_SAVIEZ_VOUS')
+  }, [etat, dernierRapport, etapeTutorielOuverte, signalerTutoriel])
 
   if (etat === null) {
     return (
@@ -342,11 +367,13 @@ export function Cockpit() {
     setDirection((d) => ({ ...d, ...issue }))
   }
 
+  // Un focal par écran (P1) : l'onglet actif seul porte l'aplat Marianne, les autres
+  // reculent (trait discret, pas de bordure encre).
   const classeOnglet = (actif: boolean): string =>
-    `libelle-cerfa border-2 px-4 py-2 text-sm font-semibold ${
+    `libelle-cerfa border px-4 py-2 text-sm font-semibold ${
       actif
         ? 'border-marianne bg-marianne text-white'
-        : 'border-texte bg-carte text-texte hover:bg-texte/10'
+        : 'border-trait bg-carte text-texte hover:bg-texte/10'
     }`
 
   // Carte Bourse et implantation à l'étranger : rendues dans l'onglet Monde dès qu'il existe,
@@ -670,7 +697,7 @@ export function Cockpit() {
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 text-xs opacity-70">
+              <p className="mt-2 text-sm opacity-70">
                 Ces décisions seront signées avec la clôture du mois.
               </p>
             </Carte>
@@ -692,7 +719,7 @@ export function Cockpit() {
         </div>
       </main>
 
-      <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 pb-6 text-xs opacity-70">
+      <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 pb-6 text-sm opacity-70">
         <span>
           {etat.entreprise.nom} — dossier n° {etat.meta.seed}
         </span>

@@ -52,7 +52,10 @@ export function BandeauKPI({
   onOuvrirCodex,
 }: BandeauKPIProps) {
   return (
-    <header className="sticky top-0 z-30 border-b-2 border-trait bg-fond/95 backdrop-blur">
+    <header
+      data-tutoriel="cockpit/bandeau-kpi"
+      className="sticky top-0 z-30 border-b-2 border-trait bg-fond/95 backdrop-blur"
+    >
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-3">
         <div className="flex items-baseline justify-between gap-3">
           <h1 className="font-display text-lg font-bold tracking-tight sm:text-xl">
@@ -62,8 +65,9 @@ export function BandeauKPI({
             {onOuvrirCodex !== undefined && (
               <button
                 type="button"
+                data-tutoriel="cockpit/codex"
                 onClick={onOuvrirCodex}
-                className="libelle-cerfa border-2 border-texte bg-carte px-2.5 py-1 text-xs font-semibold hover:bg-texte/10"
+                className="libelle-cerfa border border-trait bg-carte px-2.5 py-1 text-sm font-semibold hover:bg-texte/10"
               >
                 Permis d'entreprendre
               </button>
@@ -71,7 +75,7 @@ export function BandeauKPI({
             <button
               type="button"
               onClick={onOuvrirSauvegardes}
-              className="libelle-cerfa border-2 border-texte bg-carte px-2.5 py-1 text-xs font-semibold hover:bg-texte/10"
+              className="libelle-cerfa border border-trait bg-carte px-2.5 py-1 text-sm font-semibold hover:bg-texte/10"
             >
               Registre des sauvegardes
             </button>
@@ -82,11 +86,11 @@ export function BandeauKPI({
           <div>
             <p className="libelle-cerfa text-xs font-semibold opacity-75">Trésorerie</p>
             <MontantEuro montant={treso} className="text-2xl font-semibold sm:text-3xl" />
-            <p className="text-xs opacity-90">
+            <p className="text-sm opacity-90">
               <span className="libelle-cerfa">Projection 3 mois : </span>
               {projection3Mois.map((montant, i) => (
                 <span key={i}>
-                  <MontantEuro montant={montant} className="text-xs" />
+                  <MontantEuro montant={montant} className="text-sm" />
                   {i < projection3Mois.length - 1 ? ' → ' : ''}
                 </span>
               ))}

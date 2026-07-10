@@ -47,7 +47,12 @@ export function PolitiquesDelegation({
   }
 
   return (
-    <Carte numero="CADRE 7" libelle="Politiques de délégation">
+    <Carte
+      numero="CADRE 7"
+      libelle="Politiques de délégation"
+      repliable
+      pastille={delegationActive ? { texte: 'Déléguée' } : null}
+    >
       <p className="mb-3 border-l-4 border-surligneur bg-surligneur/20 px-3 py-2 text-sm font-semibold">
         Chaque décision manuelle par-dessus une politique fatigue le dirigeant.
       </p>
@@ -128,7 +133,7 @@ export function PolitiquesDelegation({
             +
           </button>
         </div>
-        <p className="mt-1 text-xs opacity-75">
+        <p className="mt-1 text-sm opacity-75">
           Les recrutements ne partent que si la trésorerie tient la route — vos directeurs sont
           ambitieux, pas suicidaires.
         </p>
@@ -171,7 +176,7 @@ export function PolitiquesDelegation({
         </div>
       </fieldset>
 
-      <p className="mt-3 text-xs opacity-70">
+      <p className="mt-3 text-sm opacity-70">
         Les politiques sont consignées à la clôture du mois et restent en vigueur jusqu'à
         nouvel ordre — comme toute circulaire interne qui se respecte.
       </p>

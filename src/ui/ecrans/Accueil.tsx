@@ -4,6 +4,8 @@
 
 import { Bouton } from '../composants/Bouton'
 import { Carte } from '../composants/Carte'
+import { VitrineSucces } from '../composants/VitrineSucces'
+import { INDEX_ACHIEVEMENTS, NB_ACHIEVEMENTS } from '../composants/succes'
 
 export interface SlotAccueil {
   slot: string
@@ -20,6 +22,9 @@ export interface AccueilProps {
   onReglagesIA?: () => void
   /** P7 — ouvre le codex « Permis d'entreprendre » (fiches pédagogiques, quiz). */
   onOuvrirCodex?: () => void
+  /** P8 — ids des succès débloqués (méta-progression) : badge « x/N » + vitrine par acte.
+   *  Absent : ni badge ni vitrine (composant pur — il affiche ce qu'on lui confie). */
+  succesDebloques?: readonly string[]
 }
 
 const NOMS_SLOTS: Record<string, string> = {
@@ -39,7 +44,13 @@ export function Accueil({
   slots,
   onReglagesIA,
   onOuvrirCodex,
+  succesDebloques,
 }: AccueilProps) {
+  // Σ de présentation : simple comptage des ids reconnus — aucune règle de jeu ici.
+  const nbDebloques =
+    succesDebloques === undefined
+      ? 0
+      : new Set(succesDebloques.filter((id) => INDEX_ACHIEVEMENTS.has(id))).size
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-8 bg-fond px-4 py-10 text-texte">
       <header className="text-center">
@@ -54,6 +65,14 @@ export function Accueil({
           publie ses comptes consolidés. Entre les deux, la vraie fiscalité française 2026 —
           sans anesthésie.
         </p>
+        {succesDebloques !== undefined && (
+          <p data-testid="badge-succes" className="libelle-cerfa mt-3 text-sm opacity-75">
+            Décorations au dossier :{' '}
+            <span className="chiffres font-semibold">
+              {nbDebloques}/{NB_ACHIEVEMENTS}
+            </span>
+          </p>
+        )}
       </header>
 
       <div className="flex flex-col gap-3">
@@ -105,7 +124,7 @@ export function Accueil({
                     )}
                   </span>
                 ) : (
-                  <span className="text-right opacity-60">
+                  <span className="text-right opacity-70">
                     Emplacement vide — aucun dossier déposé
                   </span>
                 )}
@@ -115,7 +134,9 @@ export function Accueil({
         )}
       </Carte>
 
-      <footer className="text-center text-xs opacity-70">
+      {succesDebloques !== undefined && <VitrineSucces debloques={succesDebloques} />}
+
+      <footer className="text-center text-sm opacity-70">
         Formulaire n° 2026-KBIS-01 — La Direction générale du Jeu vous remercie de votre
         coopération.
       </footer>

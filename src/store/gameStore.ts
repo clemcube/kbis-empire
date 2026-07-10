@@ -30,18 +30,26 @@ import type {
   SessionNegociation,
 } from '../ai/negociation'
 import { narrerNoteEC } from '../ai/narration'
+import { achievementsDuMois } from '../engine/sim/achievements'
+import { DUREE_SPRINT_MOIS } from '../data/achievements'
+import { SEQUENCE_TUTORIEL } from '../data/tutoriel'
+import type { DeclencheurTutoriel, EtapeTutoriel } from '../data/tutoriel'
 import {
   charger as chargerSlot,
-  deserialiser,
+  deserialiserEnveloppe,
   listerSlots,
   sauvegarder as sauvegarderSlot,
 } from './saves'
 import type { EnveloppeSauvegarde, InfoSlot, SlotId } from './saves'
+import {
+  META_PROFIL_DEFAUT,
+  chargerMetaProfil,
+  fusionnerMetaProfil,
+  sauverMetaProfil,
+} from './meta'
+import type { MetaProfil } from './meta'
 
 export type Ecran = 'ACCUEIL' | 'CREATION' | 'COCKPIT' | 'FIN'
-
-/** Durée d'un run SPRINT (design) : la partie s'achève une fois le 60e mois résolu. */
-const DUREE_SPRINT_MOIS = 60
 
 // ————— P6 (R9) — worker de clôture —————
 // Quand l'environnement expose `Worker` (navigateur), resoudreTour tourne dans un Web Worker
@@ -135,6 +143,23 @@ export interface GameStore {
   /** P7 — mise en voix de la note EC du dernier rapport par le persona expert-comptable
    *  (couche de PRÉSENTATION : jamais dans l'état de partie ni les sauvegardes, R6). */
   noteECNarrative: string | null
+  /** P8 — méta-progression (succès débloqués, tutoriel fait) : persistée ENTRE les runs
+   *  (IndexedDB kbis:meta), jamais dans EtatPartie ni dans un slot de sauvegarde. */
+  metaProfil: MetaProfil
+  /** La méta a été (re)chargée depuis IndexedDB — finDuMois l'attend avant toute détection. */
+  metaChargee: boolean
+  /** P8 — position dans SEQUENCE_TUTORIEL (session courante — jamais persistée par étape). */
+  tutorielIndex: number
+  /** L'étape courante a été déclenchée et attend d'être lue (voir etapeTutorielCourante). */
+  tutorielEtapeAffichee: boolean
+  /** Charge la méta depuis IndexedDB (idempotent) — à appeler dès l'accueil. */
+  initialiserMetaProfil(): Promise<void>
+  /** P8 — signale un moment de jeu au tutoriel (UI ou store) : avance en « saut avant ». */
+  signalerTutoriel(declencheur: DeclencheurTutoriel): void
+  /** Referme l'étape affichée ; la dernière étape refermée termine le tutoriel (persisté). */
+  fermerEtapeTutoriel(): Promise<void>
+  /** Skip DÉFINITIF du tutoriel (persisté dans la méta) — possible à tout moment. */
+  passerTutoriel(): Promise<void>
   allerA(ecran: Ecran): void
   nouvellePartie(config: Parameters<typeof creerPartie>[0]): void
   finDuMois(decisions: DecisionsMensuelles): Promise<void>
@@ -172,6 +197,28 @@ function dernierRapportDe(etat: EtatPartie): RapportMensuel | null {
   return etat.historique.at(-1) ?? null
 }
 
+// ————— P8 — tutoriel : dérivations PURES (exportées pour l'UI et les tests) —————
+
+/** Le tutoriel est-il actif ? Première run non terminée (méta) ET contexte DECOUVERTE :
+ *  phase 0 (aucune partie, écran CREATION) ou partie en difficulté DECOUVERTE — JAMAIS en
+ *  REALISTE/CAUCHEMAR. */
+export function tutorielActif(
+  s: Pick<GameStore, 'metaProfil' | 'etat' | 'ecran'>,
+): boolean {
+  if (s.metaProfil.tutorielFait) return false
+  if (s.etat === null) return s.ecran === 'CREATION'
+  return s.etat.meta.difficulte === 'DECOUVERTE'
+}
+
+/** L'étape de tutoriel à afficher — DÉRIVÉE de (méta, écran/partie, position, déclenchée) :
+ *  null si le tutoriel est inactif ou si aucune étape n'a été déclenchée. */
+export function etapeTutorielCourante(
+  s: Pick<GameStore, 'metaProfil' | 'etat' | 'ecran' | 'tutorielIndex' | 'tutorielEtapeAffichee'>,
+): EtapeTutoriel | null {
+  if (!tutorielActif(s) || !s.tutorielEtapeAffichee) return null
+  return SEQUENCE_TUTORIEL[s.tutorielIndex] ?? null
+}
+
 export const useGameStore = create<GameStore>()((set, get) => ({
   etat: null,
   ecran: 'ACCUEIL',
@@ -185,9 +232,56 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   nbNegociationsOuvertes: 0,
   ia: ETAT_IA_DEFAUT,
   noteECNarrative: null,
+  metaProfil: structuredClone(META_PROFIL_DEFAUT),
+  metaChargee: false,
+  tutorielIndex: 0,
+  tutorielEtapeAffichee: false,
+
+  async initialiserMetaProfil() {
+    if (get().metaChargee) return
+    const stockee = await chargerMetaProfil()
+    // Fusion avec l'éventuel acquis en mémoire pendant le chargement : rien ne se perd.
+    set((state) => ({
+      metaProfil: fusionnerMetaProfil(stockee, state.metaProfil),
+      metaChargee: true,
+    }))
+  },
+
+  signalerTutoriel(declencheur) {
+    const s = get()
+    if (!tutorielActif(s)) return
+    // L'étape affichée prime : un signal concurrent retombe (il resurgira naturellement).
+    if (s.tutorielEtapeAffichee) return
+    // « Saut avant » : la première étape à venir portant ce déclencheur devient courante —
+    // les étapes que le joueur a naturellement dépassées sont sautées, jamais re-proposées.
+    for (let i = s.tutorielIndex; i < SEQUENCE_TUTORIEL.length; i++) {
+      if (SEQUENCE_TUTORIEL[i]?.declencheur === declencheur) {
+        set({ tutorielIndex: i, tutorielEtapeAffichee: true })
+        return
+      }
+    }
+  },
+
+  async fermerEtapeTutoriel() {
+    const s = get()
+    if (!s.tutorielEtapeAffichee) return
+    const suivant = s.tutorielIndex + 1
+    set({ tutorielIndex: suivant, tutorielEtapeAffichee: false })
+    // Dernière étape refermée = tutoriel terminé — même persistance que le skip.
+    if (suivant >= SEQUENCE_TUTORIEL.length) await get().passerTutoriel()
+  },
+
+  async passerTutoriel() {
+    const meta: MetaProfil = { ...get().metaProfil, tutorielFait: true }
+    set({ metaProfil: meta, tutorielEtapeAffichee: false })
+    await sauverMetaProfil(meta).catch((erreur: unknown) => {
+      console.warn('Méta-progression non persistée — le tutoriel reste passé en session.', erreur)
+    })
+  },
 
   allerA(ecran) {
-    set({ ecran })
+    // Entrer en phase 0 remet le tutoriel au départ de sa séquence (nouvelle tentative).
+    set(ecran === 'CREATION' ? { ecran, tutorielIndex: 0, tutorielEtapeAffichee: false } : { ecran })
   },
 
   nouvellePartie(config) {
@@ -202,7 +296,14 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       nbNegociationsOuvertes: 0,
       ia: ETAT_IA_DEFAUT,
       noteECNarrative: null,
+      // P8 — nouvelle run : le tutoriel repart de sa séquence (la méta décide s'il est actif).
+      tutorielIndex: 0,
+      tutorielEtapeAffichee: false,
     })
+    // Filet : la méta se charge en arrière-plan si l'accueil ne l'a pas déjà fait.
+    void get().initialiserMetaProfil()
+    // Le cockpit vient de se monter : premier moment du tutoriel en partie (no-op hors DECOUVERTE).
+    get().signalerTutoriel('PREMIER_TOUR')
   },
 
   async finDuMois(decisions) {
@@ -248,6 +349,27 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     // import JSON) : le tour résolu est orphelin — on l'abandonne sans toucher l'état.
     if (get().etat !== etat) return
     const { etat: suivant, rapport } = resultat
+    // P8 — SUCCÈS : la méta doit être chargée AVANT la détection (jamais re-débloqué), puis
+    // le moteur PUR dérive les nouveaux du mois (engine/sim/achievements, zéro RNG). Le store
+    // pose rapport.achievements et persiste la méta enrichie — jamais dans l'état de partie.
+    await get().initialiserMetaProfil()
+    if (get().etat !== etat) return // la partie a changé pendant le chargement de la méta
+    const metaAvant = get().metaProfil
+    const nouveauxSucces = achievementsDuMois(
+      { avant: etat, apres: suivant, rapport },
+      metaAvant.achievements,
+    )
+    const rapportPublie: RapportMensuel =
+      nouveauxSucces.length > 0
+        ? { ...rapport, achievements: nouveauxSucces.map((succes) => succes.id) }
+        : rapport
+    const metaApres: MetaProfil =
+      nouveauxSucces.length > 0
+        ? {
+            ...metaAvant,
+            achievements: [...metaAvant.achievements, ...nouveauxSucces.map((s) => s.id)],
+          }
+        : metaAvant
     const tamponEnCours = contientControle(rapport)
       ? 'REDRESSÉ'
       : (decisions.embauches?.length ?? 0) > 0
@@ -255,8 +377,9 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         : 'PAYÉ'
     set((state) => ({
       etat: suivant,
-      dernierRapport: rapport,
+      dernierRapport: rapportPublie,
       tamponEnCours,
+      metaProfil: metaApres,
       reponsesEnAttente: sansClesConsommees(state.reponsesEnAttente, reponsesConsommees),
       signaturesEnAttente: sansClesConsommees(state.signaturesEnAttente, signaturesConsommees),
       // P7 — une session de négociation ne survit pas à la clôture (nouveau mois, nouvelles
@@ -265,6 +388,17 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       noteECNarrative: null,
       ...(partieTerminee(suivant) ? { ecran: 'FIN' as const } : {}),
     }))
+    if (nouveauxSucces.length > 0) {
+      await sauverMetaProfil(metaApres).catch((erreur: unknown) => {
+        console.warn('Méta-progression non persistée — les succès restent acquis en session.', erreur)
+      })
+    }
+    // P8 — signaux de tutoriel post-clôture (no-op hors DECOUVERTE / tutoriel fait).
+    if (get().etat === suivant) {
+      get().signalerTutoriel('PREMIER_RAPPORT')
+      if (rapport.evenements.length > 0) get().signalerTutoriel('PREMIER_EVENEMENT')
+      if (rapport.saviezVous !== undefined) get().signalerTutoriel('PREMIER_SAVIEZ_VOUS')
+    }
     // P7 — expert-comptable NARRATIF : si le moteur a produit une note EC (DECOUVERTE, mandat
     // EC, DAF), le persona la met en voix — provider selon réglages, rules par défaut (seedé
     // R6, fork nommé par mois). Couche de présentation : jamais dans l'état ni les saves.
@@ -351,6 +485,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       nbNegociationsOuvertes: 0,
       ia: ETAT_IA_DEFAUT,
       noteECNarrative: null,
+      tutorielIndex: 0,
+      tutorielEtapeAffichee: false,
     })
   },
 
@@ -364,16 +500,27 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       throw new Error('Aucune partie en cours : rien à exporter.')
     }
     // dateExport stampée ICI, côté UI — jamais par le moteur ni par saves.ts (R5/R6).
+    // P8 — la méta-progression voyage dans l'enveloppe (fusionnée à l'import, jamais perdue).
     const enveloppe: EnveloppeSauvegarde = {
       formatVersion: 1,
       dateExport: new Date().toISOString(),
       etat,
+      metaProfil: get().metaProfil,
     }
     return JSON.stringify(enveloppe)
   },
 
   importerJSON(json) {
-    const etat = deserialiser(json)
+    const { etat, metaProfil: metaImportee } = deserialiserEnveloppe(json)
+    // P8 — fusion de la méta importée avec la locale (union des succès, OR du tutoriel) :
+    // un succès ne se re-débloque jamais et ne se perd jamais. Persistance en arrière-plan.
+    const metaFusionnee =
+      metaImportee !== null ? fusionnerMetaProfil(get().metaProfil, metaImportee) : get().metaProfil
+    if (metaImportee !== null) {
+      void sauverMetaProfil(metaFusionnee).catch((erreur: unknown) => {
+        console.warn('Méta-progression importée non persistée — acquise en session.', erreur)
+      })
+    }
     set({
       etat,
       ecran: partieTerminee(etat) ? 'FIN' : 'COCKPIT',
@@ -385,10 +532,14 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       nbNegociationsOuvertes: 0,
       ia: ETAT_IA_DEFAUT,
       noteECNarrative: null,
+      metaProfil: metaFusionnee,
+      tutorielIndex: 0,
+      tutorielEtapeAffichee: false,
     })
   },
 
   quitterVersAccueil() {
+    // La méta-progression (metaProfil) survit — c'est tout son objet.
     set({
       etat: null,
       ecran: 'ACCUEIL',
@@ -400,6 +551,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       nbNegociationsOuvertes: 0,
       ia: ETAT_IA_DEFAUT,
       noteECNarrative: null,
+      tutorielIndex: 0,
+      tutorielEtapeAffichee: false,
     })
   },
 }))

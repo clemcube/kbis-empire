@@ -288,6 +288,10 @@ export interface MandatExpertComptable {
   actif: boolean
   honorairesMensuels: number
   moisHonorairesImpayes: number
+  /** P8 — mois consécutifs de mandat actif (succès « mandat-de-confiance ») : incrémenté à
+   * chaque clôture sous mandat, remis à zéro par la résiliation (le mandat disparaît).
+   * Optionnel : compat sauvegardes antérieures. */
+  moisConsecutifsActifs?: number
 }
 
 export interface GuichetEtat {
@@ -439,6 +443,10 @@ export interface RapportMensuel {
    * PREMIÈRE occurrence d'une mécanique ce mois-ci — une carte max par mois, jamais deux fois
    * la même (mémoire dans EtatPartie.saviezVousVus). Distinct du texte legacy leSaviezVous. */
   saviezVous?: string
+  /** P8 — ids des SUCCÈS (src/data/achievements.ts) débloqués CE mois. Posé par le STORE
+   * après la clôture (la méta-progression vit HORS EtatPartie — IndexedDB kbis:meta) :
+   * jamais écrit par le moteur, absent de l'historique persisté dans les sauvegardes. */
+  achievements?: string[]
 }
 
 export interface EtatPartie {

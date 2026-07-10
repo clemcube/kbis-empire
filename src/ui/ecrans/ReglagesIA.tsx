@@ -215,7 +215,7 @@ export function ReglagesIA({ onFermer }: ReglagesIAProps) {
                 />
                 <span>
                   <span className="font-semibold">{fiche.nom}</span>
-                  <span className="block text-xs opacity-75">{fiche.description}</span>
+                  <span className="block text-sm opacity-75">{fiche.description}</span>
                 </span>
               </label>
             ))}
@@ -227,14 +227,14 @@ export function ReglagesIA({ onFermer }: ReglagesIAProps) {
             Clés API personnelles
           </legend>
           <div className="clear-left flex flex-col gap-2">
-            <p className="border-l-4 border-surligneur bg-surligneur/10 px-3 py-2 text-xs leading-relaxed">
+            <p className="border-l-4 border-surligneur bg-surligneur/10 px-3 py-2 text-sm leading-relaxed">
               Vos clés sont stockées sur votre appareil uniquement (localStorage de ce
               navigateur). Elles ne figurent jamais dans une partie, une sauvegarde ou un
               export — l'administration n'archive pas ce qui ne la regarde pas.
             </p>
             {CLES_SAISISSABLES.map(({ provider, libelle }) => (
               <div key={provider}>
-                <label htmlFor={`cle-${provider}`} className="text-xs opacity-85">
+                <label htmlFor={`cle-${provider}`} className="text-sm opacity-85">
                   {libelle}
                 </label>
                 <input
@@ -249,7 +249,7 @@ export function ReglagesIA({ onFermer }: ReglagesIAProps) {
             ))}
             {reglages.providerChoisi === 'ollama' && (
               <div>
-                <label htmlFor="ollama-url" className="text-xs opacity-85">
+                <label htmlFor="ollama-url" className="text-sm opacity-85">
                   URL du démon Ollama (laisser vide pour la valeur par défaut)
                 </label>
                 <input
@@ -307,7 +307,7 @@ export function ReglagesIA({ onFermer }: ReglagesIAProps) {
                   style={{ width: `${Math.round(progression.pct * 100)}%` }}
                 />
               </div>
-              <p className="mt-1 text-xs opacity-75">{progression.texte}</p>
+              <p className="mt-1 text-sm opacity-75">{progression.texte}</p>
             </div>
           )}
           {verdictTest !== null && (

@@ -17,6 +17,7 @@ import { useGameStore } from '../../store/gameStore'
 import { Bouton } from '../composants/Bouton'
 import { Carte } from '../composants/Carte'
 import { MontantEuro } from '../composants/MontantEuro'
+import { resoudreSucces } from '../composants/succes'
 import { Codex } from './Codex'
 
 const CAUSES_DETAILLEES: Record<CauseGameOver, { motif: string; detail: string }> = {
@@ -140,7 +141,7 @@ function ReleveObligations({
                       type="button"
                       data-codex={ligne.codex}
                       onClick={() => onOuvrirCodex(ligne.codex)}
-                      className="libelle-cerfa block text-xs font-normal underline underline-offset-2 opacity-70 hover:opacity-100"
+                      className="libelle-cerfa block text-sm font-normal underline underline-offset-2 opacity-70 hover:opacity-100"
                     >
                       Codex « Permis d'entreprendre » — consulter la fiche
                     </button>
@@ -158,7 +159,7 @@ function ReleveObligations({
           </table>
         </div>
       )}
-      <p className="mt-2 text-xs leading-relaxed opacity-75">
+      <p className="mt-2 text-sm leading-relaxed opacity-75">
         Déclarer n'est pas payer : ce relevé note la SIGNATURE des formulaires, pas les
         virements. Les deux se cumulent — comme en vrai.
       </p>
@@ -166,7 +167,53 @@ function ReleveObligations({
   )
 }
 
-export function FinDeRun() {
+// ————— Succès de la run (P8) — les décorations gagnées pendant CES mois-là —————
+// Présentation pure : la liste d'ids vient de l'App (accumulation des rapports de clôture
+// de la session de jeu) — la détection est au moteur, la persistance à la méta (store).
+function SuccesDeLaRun({ ids }: { ids: readonly string[] }) {
+  const succes = resoudreSucces(ids)
+  return (
+    <Carte numero="CADRE 4" libelle="Succès de la run">
+      {succes.length === 0 ? (
+        <p className="text-sm opacity-75">
+          Aucun succès débloqué pendant cette run. L'administration prend acte de votre
+          discrétion.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {succes.map((s) => (
+            <li
+              key={s.id}
+              data-testid={`succes-run-${s.id}`}
+              className="flex items-start gap-3 text-sm"
+            >
+              <span
+                aria-hidden="true"
+                className="shrink-0 rotate-[-3deg] border-2 border-double border-valide px-1.5 py-0.5 font-display text-xs font-extrabold tracking-[0.12em] text-valide"
+              >
+                SUCCÈS
+              </span>
+              <span className="leading-relaxed">
+                <span className="font-display font-bold">{s.titre}</span> — {s.description}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-sm leading-relaxed opacity-75">
+        Les décorations restent acquises entre les runs — la vitrine complète vous attend au
+        guichet d'accueil.
+      </p>
+    </Carte>
+  )
+}
+
+export interface FinDeRunProps {
+  /** P8 — ids des succès débloqués pendant la run (accumulés par l'App, session courante). */
+  succesDeLaRun?: readonly string[]
+}
+
+export function FinDeRun({ succesDeLaRun = [] }: FinDeRunProps) {
   const etat = useGameStore((s) => s.etat)
   const nouvellePartie = useGameStore((s) => s.nouvellePartie)
   const allerA = useGameStore((s) => s.allerA)
@@ -299,6 +346,8 @@ export function FinDeRun() {
       </Carte>
 
       <ReleveObligations etat={etat} onOuvrirCodex={setCodexOuvert} />
+
+      <SuccesDeLaRun ids={succesDeLaRun} />
 
       {codexOuvert !== null && (
         <Codex onFermer={() => setCodexOuvert(null)} ficheInitiale={codexOuvert} />

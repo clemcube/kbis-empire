@@ -149,7 +149,7 @@ function ModaleEntreeEnBourse({
               onChange={(e) => setMontantTexte(e.target.value)}
               className="chiffres w-full border-2 border-texte bg-carte px-2 py-1.5 text-sm text-texte"
             />
-            <p className="mt-1 text-xs opacity-75">
+            <p className="mt-1 text-sm opacity-75">
               Ticket minimal : <MontantEuro montant={ipoDonnees.montantMin} /> — en dessous, le
               syndicat bancaire ne décroche même pas.
             </p>
@@ -218,12 +218,12 @@ function ModaleEntreeEnBourse({
                 </div>
               </dl>
               {!previsualisation.flottantConforme && (
-                <p className="mt-2 border-l-4 border-tampon bg-tampon/10 px-2 py-1 text-xs font-semibold">
+                <p className="mt-2 border-l-4 border-tampon bg-tampon/10 px-2 py-1 text-sm font-semibold">
                   Flottant sous le minimum du compartiment : Euronext refuserait l'admission —
                   levez davantage.
                 </p>
               )}
-              <p className="mt-2 text-xs opacity-70">
+              <p className="mt-2 text-sm opacity-70">
                 Valorisation indicative (EBITDA consolidé annualisé × multiple sectoriel) — la
                 valorisation définitive est arrêtée par le syndicat à la clôture du mois.
               </p>
@@ -237,11 +237,11 @@ function ModaleEntreeEnBourse({
               onFermer()
             }}
             disabled={montant <= 0}
-            className="self-start border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1414a0] disabled:cursor-not-allowed disabled:opacity-50"
+            className="self-start border-2 border-marianne bg-marianne px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Signer le prospectus
           </button>
-          <p className="text-xs opacity-70">
+          <p className="text-sm opacity-70">
             L'admission, le produit et les frais seront actés à la clôture du mois — la cloche
             d'Euronext ne sonne pas à la demande.
           </p>
@@ -290,7 +290,7 @@ export function CarteBourse({
             <button
               type="button"
               onClick={onAnnulerEntree}
-              className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+              className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
             >
               Annuler l'introduction
             </button>
@@ -339,7 +339,7 @@ export function CarteBourse({
         </div>
         <div>
           <dt className="libelle-cerfa text-xs opacity-75">Frais annuels de cotation</dt>
-          <dd className="text-xs">
+          <dd className="text-sm">
             <MontantEuro montant={cotationMin} /> à <MontantEuro montant={cotationMax} />,
             prélevés chaque{' '}
             {MOIS_FRANCAIS[bourse.moisCalendaireIntroduction - 1]?.toLowerCase() ??
@@ -347,7 +347,7 @@ export function CarteBourse({
           </dd>
         </div>
       </dl>
-      <p className="text-xs opacity-70">
+      <p className="text-sm opacity-70">
         Valorisation indicative : EBITDA consolidé annualisé × multiple sectoriel — le marché,
         lui, vote tous les jours.
       </p>
@@ -376,7 +376,7 @@ export function CarteBourse({
               <button
                 type="button"
                 onClick={onAnnulerPW}
-                className="libelle-cerfa self-start border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+                className="libelle-cerfa self-start border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
               >
                 Annuler la réponse
               </button>
@@ -387,11 +387,11 @@ export function CarteBourse({
                 <button
                   type="button"
                   onClick={() => onRepondrePW('COMMUNIQUER')}
-                  className="self-start border-2 border-marianne bg-marianne px-3 py-1.5 font-display text-sm font-bold uppercase tracking-wide text-white hover:bg-[#1414a0]"
+                  className="self-start border-2 border-marianne bg-marianne px-3 py-1.5 font-display text-sm font-bold uppercase tracking-wide text-white hover:brightness-95"
                 >
                   Publier l'avertissement (communiquer)
                 </button>
-                <p className="text-xs opacity-75">
+                <p className="text-sm opacity-75">
                   La demande se refroidit quelques mois — mais l'information est « exacte,
                   précise et sincère », et ça se sait.
                 </p>
@@ -400,11 +400,11 @@ export function CarteBourse({
                 <button
                   type="button"
                   onClick={() => onRepondrePW('TAIRE')}
-                  className="self-start border-2 border-tampon bg-carte px-3 py-1.5 font-display text-sm font-bold uppercase tracking-wide text-tampon hover:bg-tampon hover:text-white"
+                  className="self-start border-2 border-tampon bg-carte px-3 py-1.5 font-display text-sm font-bold uppercase tracking-wide text-tampon hover:bg-tampon hover:text-white dark:hover:text-nuit"
                 >
                   Garder le silence (taire)
                 </button>
-                <p className="text-xs opacity-75">
+                <p className="text-sm opacity-75">
                   L'information privilégiée reste sous le boisseau — réputation et conformité
                   en paieront le prix.
                 </p>

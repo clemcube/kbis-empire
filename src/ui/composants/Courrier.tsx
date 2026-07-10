@@ -13,7 +13,7 @@ export interface CourrierProps {
 
 export function Courrier({ expediteur, titre, corps, enfants }: CourrierProps) {
   return (
-    <article className="border-2 border-trait bg-carte p-4 text-texte shadow-[0.25rem_0.25rem_0_var(--color-ombre)]">
+    <article className="pli border border-trait bg-carte p-4 text-texte">
       <header className="mb-3 border-b border-dashed border-trait pb-2">
         <p className="libelle-cerfa text-xs opacity-75">Expéditeur</p>
         <p className="font-display text-base font-bold">{expediteur}</p>

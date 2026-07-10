@@ -58,10 +58,10 @@ export function GardeFouCloture({
           {declarations.map((decl) => (
             <li key={decl.id} className="border-2 border-trait bg-carte p-3">
               <p className="font-display text-sm font-bold leading-snug">{decl.formulaire}</p>
-              <p className="text-xs opacity-80">
+              <p className="text-sm opacity-80">
                 {decl.periodeLibelle} — date limite : le {decl.jourLimite} du mois
               </p>
-              <ul className="mt-1 list-disc space-y-1 pl-4 text-xs leading-relaxed">
+              <ul className="mt-1 list-disc space-y-1 pl-4 text-sm leading-relaxed">
                 {consequencesSiManquante(decl, etat).details.map((detail) => (
                   <li key={detail}>{detail}</li>
                 ))}
@@ -78,7 +78,7 @@ export function GardeFouCloture({
             Clôturer quand même
           </Bouton>
         </div>
-        <p className="mt-2 text-center text-xs opacity-70">
+        <p className="mt-2 text-center text-sm opacity-70">
           Toujours déclarer, même sans trésorerie : déclarer sans payer se rattrape — ne pas
           déclarer coûte toujours plus cher.
         </p>

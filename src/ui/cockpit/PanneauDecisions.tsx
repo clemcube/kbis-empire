@@ -125,8 +125,8 @@ export function PanneauDecisions({
             +
           </button>
         </div>
-        <p className="mt-1 text-xs opacity-75">
-          Prix de référence du marché : <MontantEuro montant={prixReference} className="text-xs" />
+        <p className="mt-1 text-sm opacity-75">
+          Prix de référence du marché : <MontantEuro montant={prixReference} className="text-sm" />
         </p>
       </fieldset>
 
@@ -167,7 +167,7 @@ export function PanneauDecisions({
           Embauche express (CDI)
         </legend>
         <div className="clear-left flex flex-col gap-2">
-          <label htmlFor="embauche-poste" className="text-xs opacity-85">
+          <label htmlFor="embauche-poste" className="text-sm opacity-85">
             Intitulé du poste
           </label>
           <input
@@ -177,7 +177,7 @@ export function PanneauDecisions({
             onChange={(e) => setPosteTexte(e.target.value)}
             className={`${CHAMP} font-corps`}
           />
-          <label htmlFor="embauche-brut" className="text-xs opacity-85">
+          <label htmlFor="embauche-brut" className="text-sm opacity-85">
             Brut mensuel (€)
           </label>
           <input
@@ -204,7 +204,7 @@ export function PanneauDecisions({
                     type="button"
                     onClick={() => setEmbauches((liste) => liste.filter((_, j) => j !== i))}
                     aria-label={`Annuler l'embauche : ${embauche.poste}`}
-                    className="libelle-cerfa shrink-0 border border-tampon px-1.5 font-semibold text-tampon hover:bg-tampon hover:text-white"
+                    className="libelle-cerfa shrink-0 border border-texte px-1.5 font-semibold text-texte hover:bg-texte/10"
                   >
                     Annuler
                   </button>
@@ -235,7 +235,7 @@ export function PanneauDecisions({
           Demande de prêt
         </legend>
         <div className="clear-left flex flex-col gap-2">
-          <label htmlFor="pret-type" className="text-xs opacity-85">
+          <label htmlFor="pret-type" className="text-sm opacity-85">
             Nature du concours
           </label>
           <select
@@ -247,7 +247,7 @@ export function PanneauDecisions({
             <option value="BANCAIRE">Prêt bancaire (la banque instruira le dossier)</option>
             <option value="HONNEUR">Prêt d'honneur (plafonné, mais sans intérêts)</option>
           </select>
-          <label htmlFor="pret-montant" className="text-xs opacity-85">
+          <label htmlFor="pret-montant" className="text-sm opacity-85">
             Montant sollicité (€) — laissez 0 pour ne solliciter personne
           </label>
           <input
@@ -260,7 +260,7 @@ export function PanneauDecisions({
             onChange={(e) => setPretMontantTexte(e.target.value)}
             className={CHAMP}
           />
-          <label htmlFor="pret-duree" className="text-xs opacity-85">
+          <label htmlFor="pret-duree" className="text-sm opacity-85">
             Durée de remboursement (mois)
           </label>
           <input
@@ -289,27 +289,30 @@ export function PanneauDecisions({
         </div>
       </fieldset>
 
-      <Bouton
-        variante="primaire"
-        onClick={() => void cloturer()}
-        disabled={clotureEnCours}
-        aria-busy={clotureEnCours}
-        className="w-full flex-col py-5 text-xl leading-tight"
-      >
-        <span>Fin du mois</span>
-        <span className="chiffres text-sm font-semibold normal-case tracking-normal">
-          {clotureEnCours ? 'Clôture en cours…' : `→ Mois ${moisSuivant}`}
-        </span>
-        {declarationsEnAttente > 0 && (
-          <span
-            data-testid="badge-declarations-cloture"
-            className="libelle-cerfa mt-1 bg-surligneur px-2 py-0.5 text-xs font-bold normal-case tracking-normal text-encre"
-          >
-            {declarationsEnAttente} déclaration{declarationsEnAttente > 1 ? 's' : ''} en attente
+      {/* L'ancre du tutoriel enveloppe LE bouton (la bulle « Un tour = un mois » s'y amarre). */}
+      <div data-tutoriel="cockpit/bouton-fin-du-mois">
+        <Bouton
+          variante="primaire"
+          onClick={() => void cloturer()}
+          disabled={clotureEnCours}
+          aria-busy={clotureEnCours}
+          className="w-full flex-col py-5 text-xl leading-tight"
+        >
+          <span>Fin du mois</span>
+          <span className="chiffres text-sm font-semibold normal-case tracking-normal">
+            {clotureEnCours ? 'Clôture en cours…' : `→ Mois ${moisSuivant}`}
           </span>
-        )}
-      </Bouton>
-      <p className="text-center text-xs opacity-70">
+          {declarationsEnAttente > 0 && (
+            <span
+              data-testid="badge-declarations-cloture"
+              className="libelle-cerfa mt-1 bg-surligneur px-2 py-0.5 text-xs font-bold normal-case tracking-normal text-encre"
+            >
+              {declarationsEnAttente} déclaration{declarationsEnAttente > 1 ? 's' : ''} en attente
+            </span>
+          )}
+        </Bouton>
+      </div>
+      <p className="text-center text-sm opacity-70">
         La clôture est définitive : l'administration ne rend jamais un mois entamé.
       </p>
     </Carte>

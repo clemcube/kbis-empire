@@ -159,6 +159,8 @@
   --trait: #9a9aa4;
   --ombre: var(--color-encre);
   --ombre-douce: 0 1px 2px rgb(27 27 34 / 0.08), 0 4px 14px -6px rgb(27 27 34 / 0.18);
+  /* Ombre du pli soulevé (profondeur papier §3.2) : plus haute, plus diffuse. */
+  --ombre-levee: 0 2px 4px rgb(27 27 34 / 0.1), 0 10px 24px -8px rgb(27 27 34 / 0.28);
   color-scheme: light;
 }
 
@@ -169,12 +171,20 @@
   --trait: #3f3f4c;
   --ombre: #000000;
   --ombre-douce: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 18px -8px rgb(0 0 0 / 0.55);
+  --ombre-levee: 0 2px 4px rgb(0 0 0 / 0.45), 0 12px 28px -10px rgb(0 0 0 / 0.7);
   color-scheme: dark;
   /* Accents recalibrés pour fond sombre : le Marianne papier disparaît la nuit,
      le rouge tampon sature — versions lisibles, même sémantique. */
   --color-marianne: #8f8fff;
   --color-tampon: #ff5a5f;
   --color-valide: #4cc47e;
+}
+
+/* Contraste des aplats d'accent en mode sombre : les accents éclaircis (#8f8fff, #ff5a5f,
+   #4cc47e) rendent le blanc illisible dessus — l'encre de nuit reprend la plume (AA garanti,
+   plafond < 14:1). Règle non-layered : elle prime sur les utilitaires text-white. */
+.dark :is(.bg-marianne, .bg-tampon, .bg-valide) {
+  color: var(--color-nuit);
 }
 
 body {
@@ -208,6 +218,38 @@ body {
   box-shadow: var(--ombre-douce);
 }
 
+/* Pli de la bannette (profondeur papier §3.2) : au survol ou quand le focus entre dans le
+   pli, la feuille se soulève de 2 px et son ombre grandit — 150 ms, composité GPU, coupé
+   net sous prefers-reduced-motion (aucun transform, aucune transition). */
+.pli {
+  box-shadow: var(--ombre-douce);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pli {
+    transition:
+      transform 150ms ease-out,
+      box-shadow 150ms ease-out;
+  }
+  .pli:hover,
+  .pli:focus-within {
+    transform: translateY(-2px);
+    box-shadow: var(--ombre-levee);
+  }
+}
+
+/* Pile de dossiers du parapheur (profondeur papier §3.4) : deux feuilles décalées glissées
+   sous la première — ombres portées pleines (couleur carte cerclée du trait), zéro
+   pseudo-élément, zéro dépendance. Statique : rien à couper en mouvement réduit. */
+.pile-dossiers {
+  box-shadow:
+    var(--ombre-douce),
+    5px 5px 0 -1px var(--carte),
+    5px 5px 0 0 var(--trait),
+    10px 10px 0 -1px var(--carte),
+    10px 10px 0 0 var(--trait);
+}
+
 /* Objet de courrier passé au surligneur (trait épais sous la ligne de base). */
 .surligne {
   text-decoration-line: underline;
@@ -223,24 +265,45 @@ body {
   paint-order: stroke fill;
 }
 
-/* Tampon encreur : la frappe — arrive en grand, tourné, et s'écrase sur le document. */
+/* Tampon encreur : la frappe — arrive en grand, incliné vers l'avant (perspective légère),
+   s'écrase sur le document (léger sur-enfoncement à 60 %) puis se relève à plat. */
 @keyframes tampon-frappe {
   from {
     opacity: 0;
-    transform: rotate(-8deg) scale(1.4);
+    transform: perspective(320px) rotateX(24deg) rotate(-8deg) scale(1.45);
   }
   60% {
     opacity: 1;
-    transform: rotate(-8deg) scale(0.96);
+    transform: perspective(320px) rotateX(0deg) rotate(-8deg) scale(0.94);
   }
   to {
     opacity: 1;
-    transform: rotate(-8deg) scale(1);
+    transform: perspective(320px) rotateX(0deg) rotate(-8deg) scale(1);
   }
 }
 
 .tampon-anime {
   animation: tampon-frappe 400ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+/* Bulle du tutoriel et toasts de succès (P8) : la feuille se pose sur le bureau — apparition
+   douce uniquement, aucune boucle. Coupé net sous prefers-reduced-motion. */
+@keyframes feuille-posee {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bulle-tutoriel,
+  .toast-succes {
+    animation: feuille-posee 200ms ease-out both;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

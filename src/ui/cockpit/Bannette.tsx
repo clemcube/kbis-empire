@@ -59,12 +59,12 @@ export function Bannette({
   const nonTraites = plis.filter(({ def }) => reponses[def.id] === undefined).length
 
   return (
-    <Carte numero="CADRE 1" libelle="Bannette du courrier entrant">
+    <Carte numero="CADRE 1" libelle="Bannette du courrier entrant" ancreTutoriel="cockpit/bannette">
       <div className="mb-3 flex items-center gap-2">
         <span
           data-testid="badge-courriers"
           className={`chiffres inline-flex h-6 min-w-6 items-center justify-center px-1.5 text-sm font-bold ${
-            nonTraites > 0 ? 'bg-tampon text-white' : 'bg-valide text-white'
+            nonTraites > 0 ? 'bg-surligneur text-encre' : 'bg-valide text-white'
           }`}
         >
           {nonTraites}
@@ -161,7 +161,7 @@ export function Bannette({
                         </button>
                       )}
                       {!traite && (
-                        <p className="text-xs opacity-70">
+                        <p className="text-sm opacity-70">
                           Sans réponse de votre part avant la clôture, la première option
                           s'appliquera d'office, conformément aux usages.
                         </p>

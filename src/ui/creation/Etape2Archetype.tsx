@@ -44,7 +44,7 @@ export function Etape2Archetype({ archetypeId, onChoisir }: Etape2ArchetypeProps
                 <span className="font-display text-base font-bold">{archetype.nom}</span>
               </span>
               <span className="text-sm leading-relaxed opacity-90">{archetype.description}</span>
-              <span className="mt-auto flex flex-col gap-1 border-t border-dashed border-trait pt-2 text-xs">
+              <span className="mt-auto flex flex-col gap-1 border-t border-dashed border-trait pt-2 text-sm">
                 <span>
                   <span className="libelle-cerfa font-semibold">Contrainte clé : </span>
                   {archetype.contrainteCle}

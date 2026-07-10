@@ -1,6 +1,6 @@
 # ÉTAT DU PROJET — KBIS : EMPIRE
 
-Dernière mise à jour : 2026-07-10 — P0 à P6 terminés + P7 COMPLET (couche IA branchée + UI) : salle de négociation (courrier interactif, 4 points d'entrée), jauge IA, réglages IA (modale accueil), carte « Le saviez-vous ? » en bannette, codex « Permis d'entreprendre » jouable (24 fiches, quiz) accessible accueil/cockpit/FinDeRun. Portes vertes + QA finale (1442 tests).
+Dernière mise à jour : 2026-07-10 — P0 à P8 terminés. P8 COMPLET : contenu (206 événements actes I-V, codex 24 fiches, 33 succès, tutoriel 9 étapes), méta-progression persistée entre les runs, coach tutoriel + toasts/vitrine de succès, pass DA focal, PWA hors-ligne. QA finale P8 : 1519 tests verts / 0 rouge, 6 portes (test, typecheck, audit-legal, build, verifier-dist, bench).
 
 ## Phases
 
@@ -13,7 +13,8 @@ Dernière mise à jour : 2026-07-10 — P0 à P6 terminés + P7 COMPLET (couche 
 - [x] **P6** Acte V (9 pays, prix de transfert, change, Pilier 2, CBAM, IPO, worker) — `/simulate` actes III-V reporté à P9
 - [x] **P7** Couche IA (providers + 11 personas + garde-fous Zod + sessions + UI : salle de
   négociation, jauge, réglages, saviez-vous, codex)
-- [ ] P8 Contenu (200+ événements, codex, achievements, tutoriel) + DA + PWA
+- [x] **P8** Contenu (206 événements, codex 24 fiches, 33 achievements, tutoriel 9 étapes)
+  + DA pass focal + PWA hors-ligne
 - [ ] P9 Équilibrage (/simulate 100), Lighthouse ≥ 90, déploiement
 
 ## Notes de séquencement
@@ -1189,13 +1190,138 @@ du tirage — `multPoidsParId` P5bis + `filialesEtrangeres` acte V, conservés t
   branchée » (matelas de trésorerie, climat et régime TVA patchés VIA L'ÉTAT, stubs
   réseau/stockage) — aucun nouvel APPROX moteur.
 
-## Prochaine étape : P8 (contenu — 200+ événements, achievements, tutoriel, DA pass complet, PWA, code-split)
+### P8 — achievements + tutoriel (lead-dev) — 2026-07-10
 
-Reste noté au passage de P5/P6 : anomalie d'équilibrage `marketplace-services` (P9), politique
-d'embauche du bot headless, `/simulate` actes III-V (P9 — le worker Comlink et le bench CI
-sont livrés), décision de cession des titres apportés (déchéance 150-0 B ter — lot cession),
-événements `groupeRequis` hors tirage (rupture de seed à assumer en P8/P9), bump recharts fait
-en P3. Nouveaux docs de conception présents dans l'arbre : `docs/PEDAGOGIE.md` (règle R-P
-ajoutée à CLAUDE.md) et `docs/GUICHET-REEL.md` — à intégrer au séquencement P7+.
-Nouveau (P7) : branchement OSS/export UE dans la boucle pour rendre `PREMIER_EXPORT_UE`
-détectable (le rendu UI de `rapport.saviezVous` est livré — reste le déclencheur moteur).
+- **Achievements — `src/data/achievements.ts` (nouveau)** : **33 succès réels** (≥ 25 exigés),
+  ids stables kebab-case, descriptions pince-sans-rire SANS chiffre légal (R2, testé), 3
+  secrets (`taxe-doffice`, `forteresse`, `raye-de-la-carte`) ; les 5 ids RÉSERVÉS de
+  GUICHET-REEL §5.4 présents tels quels (`premier-cerfa`, `annee-blanche`, `taxe-doffice`,
+  `larnaque-ne-prend-pas`, `mandat-de-confiance`) ; conditions TYPÉES (union fermée
+  `ConditionAchievement`, couverture 1:1 testée) ; paramètres de design exportés
+  (`ACHIEVEMENTS_DESIGN` : 5 pièges, 12 mois de mandat, climat 90) + `DUREE_SPRINT_MOIS` (60)
+  déplacé ici comme POINT DE VÉRITÉ unique (le store l'importe, sa constante locale supprimée).
+- **Détection — `src/engine/sim/achievements.ts` (nouveau, patron saviezVous)** : prédicats
+  PURS dérivés de (avant, après, rapport), ZÉRO RNG (R6), Record exhaustif par typage ;
+  seuils 11/50 via `seuilEffectif` (R1), 9 pays dérivés de `COUNTRIES_2026`, année blanche
+  alignée sur `GUICHET_DESIGN.moisSansManquementPourMandat` (§5.3/§5.4 liés par design) ;
+  héberge les libellés partagés `LIBELLE_REDRESSEMENT_URSSAF` (importé par eventEngine) et
+  `LIBELLE_TOP_UP_PILIER2` (importé par turnResolver) — dépendance à sens unique ;
+  `achievementsDuMois(entrees, dejaDebloques)` retourne TOUS les nouveaux du mois, ordre du
+  fichier de données. Moteur : compteur optionnel `mandatEC.moisConsecutifsActifs` incrémenté
+  à chaque clôture sous mandat (turnResolver — compat sauvegardes) ; champ
+  `rapport.achievements?: string[]` posé par le STORE, jamais par le moteur, absent de
+  l'historique persisté.
+- **Méta-progression — `src/store/meta.ts` (nouveau)** : `MetaProfil` (succès + tutorielFait)
+  persisté IndexedDB clé `kbis:meta` (idb-keyval, HORS EtatPartie et hors slots), chargement
+  tolérant (corrompu → défauts, patron reglages IA), `fusionnerMetaProfil` (union des succès,
+  OR tutoriel — jamais perdu, jamais re-débloqué) ; l'enveloppe d'export JSON embarque
+  `metaProfil?` (optionnel — exports antérieurs valides), `deserialiserEnveloppe` ajouté à
+  saves.ts ; gameStore : `initialiserMetaProfil()` (idempotent, attendu par finDuMois AVANT
+  la détection), déblocage à la clôture → `rapport.achievements` + méta persistée, import =
+  fusion + persistance, `quitterVersAccueil` préserve la méta.
+- **Tutoriel — `src/data/tutoriel.ts` (nouveau)** : séquence typée de **9 étapes** (union
+  fermée de déclencheurs, tous les imposés servis : PHASE0_VOLET_1, PREMIER_TOUR,
+  PREMIERE_BANNETTE, PREMIER_PARAPHEUR, PREMIERE_ECHEANCE_URSSAF, PREMIERE_FIN_DE_MOIS,
+  PREMIER_RAPPORT, PREMIER_EVENEMENT, PREMIER_SAVIEZ_VOUS), ancres UI SYMBOLIQUES
+  (`CibleTutoriel` — mapping composant = lot da-ui), textes courts au tutoiement, renvois
+  codex par codexId (R-P, existence testée). Store : `tutorielIndex`/`tutorielEtapeAffichee`
+  (session, jamais persistés par étape) + dérivations PURES exportées `tutorielActif` /
+  `etapeTutorielCourante` ; avancement en « SAUT AVANT » (`signalerTutoriel` — un déclencheur
+  tardif saute les étapes dépassées, jamais de recul, l'étape affichée prime sur un signal
+  concurrent) ; auto-signaux store : PREMIER_TOUR (nouvellePartie), PREMIER_RAPPORT /
+  PREMIER_EVENEMENT / PREMIER_SAVIEZ_VOUS (post-clôture) — le reste vient de l'UI ; JAMAIS
+  hors DECOUVERTE (phase 0 comprise via écran CREATION) ; `passerTutoriel` = skip DÉFINITIF
+  persisté ; dernière étape refermée = tutoriel fait. `mandatECDebloquable` : vérifié —
+  `GUICHET_DESIGN.moisSansManquementPourMandatSiAnneeBlanche` (6) référencé, câblage du
+  raccourci vers la méta reporté (LIMITES.md).
+- **Tests : 1498 verts / 0 rouge (+56, 111 fichiers)** ; typecheck, audit-legal, build verts.
+  Nouveaux : `tests/data/achievements.test.ts` (9 — comptage, ids réservés, 1:1, R2),
+  `tests/data/tutoriel.test.ts` (7 — imposés, tutoiement, codex, R2),
+  `tests/engine/sim/achievements.test.ts` (21 — conditions unitaires sur états FORGÉS des 5
+  actes + fins de run, filtre « jamais re-débloqué », plusieurs succès le même mois, pureté
+  entrées gelées), `tests/store/meta.test.ts` (9 — primitives idb, méta entre 2
+  nouvellePartie, redémarrage simulé, export/import avec fusion, export antérieur sans méta),
+  `tests/store/tutoriel.test.ts` (10 — activation phase 0/DECOUVERTE, jamais en
+  REALISTE/CAUCHEMAR, saut avant, étape non écrasée, auto-signal post-clôture, séquence
+  complète → tutorielFait, skip définitif persisté, retour phase 0). **4 tests d'intégration
+  existants ajustés d'une ligne** (acte3/4/5/p7 : `await clear()` en tête de driver — deux
+  runs « identiques » partent du même profil méta, sans quoi le second ne re-débloque pas les
+  succès du rapport ; déterminisme R6 re-vérifié octet à octet). Goldens T1-T22 intouchés.
+- **LIMITES.md** : section « Achievements & tutoriel (P8) ».
+
+### P8 — UI succès + tutoriel (da-ui) + pass DA focal — 2026-07-10 (constaté par la QA)
+
+- **`CoachTutoriel.tsx`** (nouveau) : bulle « papier » non bloquante (zéro overlay,
+  `role="status"`, focusable) ancrée sur `[data-tutoriel="<CibleTutoriel>"]` — position fixe
+  sous/au-dessus de la cible, repli bas d'écran si cible absente, recalage scroll/resize,
+  `scrollIntoView` doux coupé en reduced-motion — compteur x/9, « Compris », « Passer le
+  tutoriel » (confirmation en deux temps → `passerTutoriel`, définitif persisté), lien codex
+  quand l'étape en porte. Montée dans App : suit le joueur en phase 0 et au cockpit.
+- **Signaux tutoriel câblés** : `AssistantCreation` (PHASE0_VOLET_1 au volet 1), effet de
+  montage du `Cockpit` (PREMIERE_BANNETTE, PREMIER_PARAPHEUR si plis affichés,
+  PREMIERE_ECHEANCE_URSSAF, PREMIERE_FIN_DE_MOIS, et rattrapages PREMIER_RAPPORT /
+  PREMIER_EVENEMENT / PREMIER_SAVIEZ_VOUS) — la note LIMITES « auto-signaux partiels » est
+  corrigée en conséquence.
+- **Succès à l'écran** : `ToastsSucces.tsx` (déblocages du rapport publié),
+  `VitrineSucces.tsx` (vitrine 33 succès, secrets masqués tant que non débloqués),
+  `succes.ts` (helpers de présentation) ; `tests/ui/p8.test.tsx`.
+- **Pass DA focal (lot DA parallèle)** : cadres secondaires du cockpit repliables à pastilles
+  (Rapport, Échéancier, Relevé tréso ; PolitiquesDelegation ; ConsolidationVue), onglets non
+  actifs reculés, bannières procédure/OPA gardent le rouge (crises réelles) — 1 échec
+  transitoire `acte5.test.tsx` corrigé CÔTÉ COMPOSANT (la Carte repliable garde son enveloppe
+  `<section>`), aucune assertion de test modifiée.
+
+### P8 — QA finale — 2026-07-10
+
+- **Suite complète : 1519 verts / 0 rouge** (113 fichiers) ; 6 portes vertes : `npm test`,
+  `typecheck`, `audit-legal`, `build`, `verifier-dist` (entrée 234 kB gzip, budget 400 tenu),
+  `bench` (médiane **0,78 ms/tour**, p95 1,69 ms, max 2,38 ms — marge ×250 sur R9). Aucun bug
+  moteur détecté — zéro correctif `src/engine` ; goldens T1-T22 intouchés, zéro test existant
+  modifié.
+- **Critère de sortie « MÉTA-PROGRESSION & TUTORIEL » vérifié** : nouveau
+  `tests/integration/p8.test.ts` (+5 tests), piloté UNIQUEMENT via `useGameStore.getState()`
+  sur une run DECOUVERTE réelle (food-truck MICRO, seed 20260710, EC virtuel au parapheur) —
+  (a) tutoriel sur les VRAIS déclencheurs : PREMIER_TOUR auto à la création, 4 signaux UI,
+  auto-signaux post-clôture (rapport T1, événement au tour exact du premier tirage, codex sur
+  une carte saviez-vous), ordre strictement AVANT, dernière étape refermée ⇒ `tutorielFait`
+  persisté, plus aucune étape ensuite ; (b) `premier-cerfa` débloqué au tour EXACT de la
+  première signature à l'heure (pas avant), `premier-euro` au tour 1, méta persistée
+  (IndexedDB `kbis:meta`), ids tous connus du fichier de données ; l'état de partie ne porte
+  AUCUNE trace de méta (ni `metaProfil`, ni `tutorielFait`, ni `achievements` — l'historique
+  persisté non plus) ; (c) méta entre 2 runs : succès conservé, JAMAIS re-débloqué (la run 2
+  signe et compte « à l'heure » sans re-déblocage), tutoriel non rejoué, redémarrage simulé
+  (store remis à zéro → `initialiserMetaProfil` recharge tout) ; (d) export/import JSON :
+  l'enveloppe porte la méta (l'état embarqué non), l'import FUSIONNE (union des succès —
+  le profil local ne perd rien —, OR du tutoriel) et persiste, la partie importée continue
+  réconciliée sans re-débloquer ; (e) déterminisme R6 : 2 runs même seed + même méta octet à
+  octet (rapports et `rapport.achievements` compris) ET méta déjà PLEINE ⇒ état final
+  IDENTIQUE au profil vierge — preuve comportementale que la détection est en lecture seule
+  (zéro RNG consommé) ; (f) réconciliation tréso EXACTE et chaînée sur les 12 tours.
+- **Couverture moteur : 97,47 % lignes / 100 % fonctions / 92,89 % branches** (`src/engine/`,
+  @vitest/coverage-v8 à la volée via `npm i --no-save`, package.json/lock INTACTS) — seuil
+  ≥ 90 % tenu.
+- **Hygiène re-vérifiée** : zéro `rng`/`Math.random`/`Date.now`/`fork(` dans
+  `engine/sim/achievements.ts`, `store/meta.ts`, `data/achievements.ts`, `data/tutoriel.ts`
+  (grep) ; méta JAMAIS dans `src/engine` (grep `MetaProfil`/`tutorielFait`/`idb-keyval` :
+  néant) ; zéro TODO/FIXME/placeholder dans `src/` et `scripts/` ; audit-legal vert (aucun
+  littéral légal hors src/data/).
+- **Contenu P8 constaté complet** : 206 événements (EVENTS_TOUS actes I-V ≥ 200 exigés),
+  codex 24 fiches (P7), 33 succès (≥ 25), tutoriel 9 étapes, PWA + code-split ([0.9.1]).
+- **LIMITES.md** : note « auto-signaux du tutoriel partiels » PÉRIMÉE corrigée (ancres UI
+  livrées) + périmètre du test d'intégration P8 — aucun nouvel APPROX moteur.
+
+## Prochaine étape : P9 — équilibrage, audits, déploiement (definition of done)
+
+- **Équilibrage** : `/simulate` étendu aux actes III-V (worker Comlink et bench CI déjà
+  livrés) ; campagne 100 seeds × 3 difficultés par archétype + `balance-report` ; corriger
+  l'anomalie `marketplace-services` (meurt plus en DECOUVERTE qu'en CAUCHEMAR — politique
+  d'embauche du bot headless déficitaire).
+- **Audits** : Lighthouse ≥ 90 sur l'URL GitHub Pages RÉELLE (verifier-dist ne couvre que
+  l'autonomie du build) ; piège de focus complet des modales (backlog DA).
+- **Déploiement** : publication GitHub Pages (CI `deploy` gué sur check + bench) + fumée
+  hors-ligne PWA sur l'URL publiée.
+- **Reste noté (reports assumés)** : décision de cession des titres apportés (déchéance
+  150-0 B ter + PFU), événements `groupeRequis` hors tirage (rupture de seed à assumer),
+  branchement OSS/export UE pour rendre `PREMIER_EXPORT_UE` détectable, raccourci « année
+  blanche » → mandat EC à 6 mois (méta → moteur, LIMITES P8), plafond du versement mobilité
+  non branché (LIMITES P4). Docs de conception : `docs/PEDAGOGIE.md`, `docs/GUICHET-REEL.md`.

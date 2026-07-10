@@ -92,7 +92,7 @@ export function ReglementationMondiale({ etat, rapport }: ReglementationMondiale
             </p>
           )}
           {alertesPilier2.map((alerte) => (
-            <p key={alerte} className="mt-1 border-l-4 border-surligneur bg-surligneur/15 px-2 py-1 text-xs">
+            <p key={alerte} className="mt-1 border-l-4 border-surligneur bg-surligneur/15 px-2 py-1 text-sm">
               {alerte}
             </p>
           ))}
@@ -173,7 +173,7 @@ export function ReglementationMondiale({ etat, rapport }: ReglementationMondiale
             </ul>
           )}
           {alertesPT.map((alerte) => (
-            <p key={alerte} className="mt-1 border-l-4 border-tampon bg-tampon/10 px-2 py-1 text-xs">
+            <p key={alerte} className="mt-1 border-l-4 border-tampon bg-tampon/10 px-2 py-1 text-sm">
               {alerte}
             </p>
           ))}

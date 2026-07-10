@@ -187,7 +187,7 @@ export function Codex({ onFermer, ficheInitiale = null }: CodexProps) {
                           className="w-full border border-trait bg-carte p-2 text-left hover:bg-texte/10"
                         >
                           <span className="block font-display text-sm font-bold">{f.titre}</span>
-                          <span className="block text-xs leading-relaxed opacity-80">
+                          <span className="block text-sm leading-relaxed opacity-80">
                             {f.resume}
                           </span>
                         </button>
@@ -219,7 +219,7 @@ export function Codex({ onFermer, ficheInitiale = null }: CodexProps) {
                 setReponsesQuiz((r) => ({ ...r, [fiche.id]: index }))
               }
             />
-            <section aria-label="Sources officielles" className="mt-4 text-xs">
+            <section aria-label="Sources officielles" className="mt-4 text-sm">
               <p className="libelle-cerfa mb-1 font-semibold opacity-75">
                 Sources officielles (millésime {fiche.millesime})
               </p>

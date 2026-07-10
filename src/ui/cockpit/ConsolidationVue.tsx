@@ -16,7 +16,7 @@ export interface ConsolidationVueProps {
 export function ConsolidationVue({ conso }: ConsolidationVueProps) {
   if (conso === null) {
     return (
-      <Carte numero="CADRE 14" libelle="Comptes consolidés du groupe">
+      <Carte numero="CADRE 14" libelle="Comptes consolidés du groupe" repliable>
         <p className="text-sm opacity-75">
           Première consolidation à la prochaine clôture — les liasses des filiales sont en
           route, par courrier recommandé naturellement.
@@ -36,7 +36,7 @@ export function ConsolidationVue({ conso }: ConsolidationVueProps) {
   ]
 
   return (
-    <Carte numero="CADRE 14" libelle="Comptes consolidés du groupe">
+    <Carte numero="CADRE 14" libelle="Comptes consolidés du groupe" repliable>
       <dl className="flex flex-col">
         {lignes.map((ligne) => (
           <div
@@ -52,13 +52,13 @@ export function ConsolidationVue({ conso }: ConsolidationVueProps) {
       </dl>
 
       {conso.exclusionsMiseEnEquivalence.length > 0 && (
-        <p className="mt-2 text-xs opacity-75">
+        <p className="mt-2 text-sm opacity-75">
           Hors périmètre (détention insuffisante pour l'intégration globale) :{' '}
           {conso.exclusionsMiseEnEquivalence.join(', ')}. Leurs comptes vivent leur vie
           ailleurs.
         </p>
       )}
-      <p className="mt-3 text-xs opacity-70">
+      <p className="mt-3 text-sm opacity-70">
         Agrégats de reporting établis à la dernière clôture — les flux intragroupes s'éliminent
         entre eux, comme dans toute famille bien tenue.
       </p>

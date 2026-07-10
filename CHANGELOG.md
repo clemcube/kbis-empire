@@ -1,5 +1,27 @@
 # CHANGELOG — KBIS : EMPIRE
 
+## [1.0.0-rc.1] — 2026-07-10 — P8 : succès, tutoriel, méta-progression, pass DA focal
+
+- **33 succès** (5 ids réservés Guichet réel §5.4, 3 secrets), descriptions sans chiffre
+  légal (R2) ; détection PURE et sans RNG (`engine/sim/achievements.ts`, patron saviezVous) ;
+  méta-progression persistée ENTRE les runs (IndexedDB `kbis:meta`, hors EtatPartie), qui
+  voyage dans l'export JSON et FUSIONNE à l'import (un succès ne se perd ni ne se re-débloque
+  jamais).
+- **Tutoriel 9 étapes** (DECOUVERTE uniquement, skip définitif persisté) : avancement en
+  « saut avant » sur les vrais déclencheurs — UI (assistant volet 1, bannette, parapheur,
+  échéance URSSAF, fin de mois) et store (rapport, événement, saviez-vous) ; `CoachTutoriel`
+  non bloquant ancré `data-tutoriel`, renvois codex (R-P).
+- **UI succès** : toasts de déblocage (rapport publié), vitrine des 33 succès (secrets
+  masqués) ; **pass DA focal** : cadres secondaires repliables à pastilles, cockpit
+  hiérarchisé (bannette + FIN DU MOIS en focal).
+- **Contenu P8 complet** : 206 événements actes I-V, codex 24 fiches, PWA hors-ligne et
+  code-split (déjà [0.9.1]).
+- **QA finale** : `tests/integration/p8.test.ts` — tutoriel de bout en bout sur une run
+  DECOUVERTE réelle, `premier-cerfa` au tour exact de la première signature, méta entre
+  runs / export-import, détection en lecture seule (méta pleine ⇒ même run octet à octet,
+  zéro RNG), réconciliation tréso exacte. **1519 tests verts / 0 rouge**, 6 portes (bench
+  médiane 0,78 ms/tour), couverture moteur 97,5 % lignes.
+
 ## [0.9.1] — 2026-07-10 — PWA hors-ligne, polices auto-hébergées, code-split
 
 - @fontsource latin+latin-ext (zéro requête Google Fonts, graisse 700 enfin réellement chargée).
