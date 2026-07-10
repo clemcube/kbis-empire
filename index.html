@@ -12,6 +12,9 @@
     <style>
       html.dark { background-color: #0E0E14; }
       html { background-color: #F2F1EC; }
+      /* Aligne la peinture initiale sur le reset Tailwind (marge 0, interlignage du corps) :
+         sans ça, l'arrivée du CSS du bundle décale tout de 8 px → CLS mesuré 0,065. */
+      body { margin: 0; line-height: 1.55; }
       /* Splash statique : réplique de l'en-tête de l'écran d'accueil, peinte avant le JS
          (FCP/LCP) puis remplacée telle quelle par React au montage — mêmes textes, mêmes
          métriques typographiques que src/ui/ecrans/Accueil.tsx, zéro décalage visuel. */
