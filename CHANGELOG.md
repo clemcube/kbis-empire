@@ -1,5 +1,49 @@
 # CHANGELOG — KBIS : EMPIRE
 
+## [1.0.0] — 2026-07-10 — Release : le jeu est TERMINÉ (P0 → P9)
+
+Synthèse de la journée (du [0.5.0] au [1.0.0], voir les entrées détaillées ci-dessous) :
+
+- **Acte IV « Le Groupe »** [0.5.0] : holding, mère-fille/intégration fiscale, M&A, LBO,
+  consolidation, procédures collectives — jouable de bout en bout.
+- **« Guichet réel »** [0.6.0] : DÉCLARER n'est pas PAYER — parapheur déclaratif aux vrais
+  formulaires 2026, escalade légale jusqu'à la taxation d'office, mandat EC, pièges CAUCHEMAR.
+- **Acte V « Le Monde »** [0.7.0]-[0.8.0] : 9 pays, change seedé, retenues à la source,
+  Pilier 2, CBAM, prix de transfert, IPO Euronext, OPA hostile boss ; worker de clôture +
+  bench R9 en CI.
+- **Couche IA** [0.9.0] : négociations bornées par le moteur (R2), 6 providers dont WebLLM
+  local, fallback rules transparent, 11 personas ; codex « Permis d'entreprendre » jouable.
+- **Contenu & méta** [0.8.1], [1.0.0-rc.1] : 206 événements, 40 « saviez-vous », 33 succès,
+  tutoriel 9 étapes, méta-progression inter-runs, PWA hors-ligne.
+- **Équilibrage 1.0** [1.0.0-rc.2] : 3 600 parties, DECOUVERTE 100 % de survie partout,
+  anomalie marketplace corrigée à la racine.
+- **Audit Lighthouse local** : perf 78 → 90-99 / a11y 97 / bp 100 en conditions fidèles
+  (splash statique, preload polices, CLS 0, graphiques lazy) — artefact localhost documenté.
+- **QA de release** : definition of done vérifiée point par point (goldens T1-T22 tels
+  quels, 49 property tests fast-check, Sprint + Empire prouvés via le store, IA + fallback,
+  saves + export JSON, PWA, zéro chiffre légal hors src/data/) ; **6 portes vertes** :
+  `npm test` **1519/1519** (113 fichiers), `typecheck`, `audit-legal`, `build`,
+  `verifier-dist` (233 kB gzip), `bench` (médiane 0,80 ms/tour — budget 200 ms).
+  LIMITES.md relu (9 entrées périmées levées), couverture moteur 97,5 % lignes.
+- **Reste au déploiement** (le code est terminé) : push GitHub + Pages, confirmation
+  Lighthouse ≥ 90 sur l'URL réelle, fumée PWA publiée — `docs/ETAT.md` § « Reste à faire
+  au déploiement ».
+
+## [1.0.0-rc.2] — 2026-07-10 — P9 : campagne d'équilibrage 1.0 (3 600 parties)
+
+- **Campagne de release** : 12 archétypes × 3 difficultés × 100 seeds × 60 mois —
+  `docs/balance/RAPPORT-1.0.md` (survie, tréso p10/p50/p90, scores, causes de game over,
+  atteinte des actes, morts injustes : zéro ≤ 12 mois, première mort M36).
+- **Anomalie `marketplace-services` corrigée à la racine** (37 % de survie DECOUVERTE vs
+  100 % CAUCHEMAR) : la politique du bot headless n'embauche plus que si la masse salariale
+  projetée est soutenable — marge nette d'un salarié à pleine capacité (prélèvements micro
+  proportionnels déduits en IR_MICRO) ≥ 1,1 × coût employeur ; licenciement symétrique.
+  Répare aussi saas/greentech/studio (inversions) et conseil-b2b (72/17/0 → 100/100/100).
+- **Cibles tenues** : DECOUVERTE 100 % de survie sur les 12 archétypes (0 game over/1 200) ;
+  DECOUVERTE jamais plus mortelle que CAUCHEMAR. `scripts/simulate.ts` seul modifié —
+  archetypes.ts/SIM_DESIGN/DIFFICULTES et paramètres légaux intouchés, goldens T1-T22
+  intacts, zéro attendu recalibré. 1519 tests verts.
+
 ## [1.0.0-rc.1] — 2026-07-10 — P8 : succès, tutoriel, méta-progression, pass DA focal
 
 - **33 succès** (5 ids réservés Guichet réel §5.4, 3 secrets), descriptions sans chiffre

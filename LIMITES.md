@@ -142,14 +142,23 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
   `controles.travailDissimule.interdictionDeGerer`). L'érosion vient des impayés
   (−2 par échéance impayée, chaque ligne de pénalité reportée comptant chaque mois) : la
   radiation est donc la mort dominante des spirales d'impayés, avant même la liquidation.
-- **Équilibrage observé (simulate 100×60)** : la survie médiane tous archétypes tient les
-  bornes (DECOUVERTE 100 %, REALISTE 99 %, CAUCHEMAR 96 % avec morts réelles), mais
-  `marketplace-services` meurt PLUS en DECOUVERTE (33 %) qu'en CAUCHEMAR (100 %) : la demande
-  dopée pousse la politique du bot à sur-embaucher des salariés structurellement déficitaires
-  (coût employeur > marge produite par salarié), spirale d'impayés → radiation. Même schéma
-  atténué pour `studio-jeu-video` et `saas-b2b`. À traiter en P9 (politique d'embauche du bot
-  sensible au coût chargé, et/ou recalibrage `capaciteUnitesParSalarie` × marge de ces
-  archétypes).
+- ~~**Équilibrage observé (simulate 100×60)** : `marketplace-services` meurt PLUS en
+  DECOUVERTE (33 %) qu'en CAUCHEMAR (100 %) — politique d'embauche du bot déficitaire quand
+  la demande est dopée.~~ **Levée en P9 (campagne 1.0)** : la politique headless n'embauche
+  plus que si la masse salariale projetée est soutenable (marge nette d'un salarié à pleine
+  capacité ≥ 1,1 × coût employeur, prélèvements micro proportionnels au CA déduits en
+  IR_MICRO — `scripts/simulate.ts`, fonctions moteur `coutEmployeur`/`calcMicroSocial`).
+  Plus aucune inversion DECOUVERTE/CAUCHEMAR ni mort précoce ≤ 12 mois sur 3 600 parties ;
+  voir `docs/balance/RAPPORT-1.0.md`.
+- **Campagne d'équilibrage 1.0 (P9)** : le bot headless est un joueur DÉFENSIF quasi optimal
+  (signe tout, ne fraude jamais, n'embauche que rentable, rémunération prudente) — sa survie
+  REALISTE/CAUCHEMAR (10-12 archétypes à ≥ 93 %) dépasse donc les fourchettes spec pensées
+  pour un joueur moyen (70-90 % / 40-70 %). Les fourchettes restent vérifiées « en creux » :
+  le même bot AVEC l'erreur classique (embauche insoutenable) retombe dedans ou en dessous
+  (conseil-b2b 17 % REALISTE, saas 46 %...). La mortalité résiduelle vient de la variance
+  réelle (saisonnalité, BFR, retards B2B) : agro-bio 100/78/60 est la référence de
+  calibration. Le bot ne joue pas la croissance d'acte III+ (ni levées ni pools) : l'atteinte
+  d'acte III est de 0 % par construction de la politique, pas du jeu.
 - **Licenciement** : indemnités de licenciement / préavis non modélisés en P2.
 - **Octroi de prêt** : CA annualisé estimé par la banque = dernier mois encaissé × 12.
 - ~~**Solde d'IS** : l'IS de l'exercice clos est provisionné dans `isN1` et décaissé via les
@@ -279,7 +288,8 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
 - **DEPART_DIRECTEUR** : no-op silencieux si l'état ne porte pas d'organigramme
   (`directeurs` optionnel — compatibilité sauvegardes P2/P3).
 - **Alertes d'événements** : `appliquerEffets` retourne désormais `alertes: string[]`
-  (réserves d'audit) — le turnResolver P2/P3 ne les consomme pas encore (intégration P4).
+  (réserves d'audit) — ~~le turnResolver P2/P3 ne les consomme pas encore~~ consommées et
+  remontées au rapport depuis l'intégration acte III (P4).
 - **Pool acte III hors tirage P2/P3** : le turnResolver tire toujours dans
   `EVENTS_ACTES_1_2` ; le branchement de `EVENTS_TOUS` (et du paramètre `effectif` du tirage)
   arrive avec l'intégration acte III. Conséquence assumée : au-delà de 49 salariés, l'acte
@@ -824,7 +834,9 @@ Approximations et conventions moteur (R8) :
   jusqu'à la clôture. Le buffer est vidé à chaque tour par le store.
 - **Verdict du relevé FinDeRun** : tampon d'affichage (REDRESSÉ si ≥ 1 taxation d'office,
   sinon EN RETARD si ≥ 1 tardive, sinon VALIDÉ) — hiérarchie de présentation, aucun score ;
-  ids codex réservés en `data-codex`, libellé « fiche à venir » jusqu'à P8.
+  ~~ids codex réservés en `data-codex`, libellé « fiche à venir » jusqu'à P8~~ liens branchés
+  sur les fiches du codex depuis l'UI P7.
+
 ## Acte V — modules (P6 — engine/intl/ : pillar2, fx, cbam, transferPricing, withholding ; engine/finance/ipo.ts)
 
 - **Pilier 2 — seuil d'assujettissement** : en droit, CA consolidé ≥ 750 M€ sur 2 des
@@ -874,7 +886,9 @@ Approximations et conventions moteur (R8) :
   marché) s'applique à la pré-money entière ; défauts de `decote`/`coutsPct` au milieu de leur
   fourchette (DESIGN). Éligibilité réduite à deux critères de données (montant minimal,
   `anneesComptesCertifiesMin` 3 exercices certifiés — APPROX Euronext) ; le coût annuel de
-  cotation (fourchette de la donnée) sera décaissé par le lot d'intégration.
+  cotation (milieu de la fourchette de la donnée) est décaissé au mois anniversaire depuis
+  l'intégration P6.
+
 ## Couche IA (P7 — src/ai/ : providers, orchestrateur, personas, actions)
 
 - **Modèle WebLLM par défaut** : `Ministral-3-3B-Instruct-2512-BF16-q4f16_1-MLC` (catalogue MLC
@@ -883,18 +897,20 @@ Approximations et conventions moteur (R8) :
 - **Modèles API par défaut** (design, réglables) : Groq `llama-3.3-70b-versatile`, Gemini
   `gemini-2.0-flash`, OpenRouter `meta-llama/llama-3.3-70b-instruct:free` (les modèles non
   « :free » sont refusés à la construction), Ollama `llama3.2`. Ces identifiants de modèles
-  gratuits peuvent expirer côté fournisseur — à re-vérifier au branchement UI (P8).
+  gratuits peuvent expirer côté fournisseur — à re-vérifier au déploiement puis
+  périodiquement (l'échec bascule proprement sur rules, le jeu reste jouable).
 - **isAvailable sans réseau** pour les APIs à clé : présence d'une clé non vide, pas un ping —
   une clé invalide n'est détectée qu'au premier chat (échec → bascule rules). Ollama, lui,
   sonde réellement `/api/tags`.
 - **Bornes moteur transmises par l'appelant** : les fonctions de `src/ai/actions.ts` clampent
-  dans les bornes REÇUES (naoEnCours.bornes, bornesTermSheet…) — c'est le futur lot
-  d'intégration UI qui garantira que ces bornes viennent bien de l'état/du moteur (aucun
-  chemin UI n'existe encore ; la couche IA n'est importée nulle part dans l'app).
+  dans les bornes REÇUES (naoEnCours.bornes, bornesTermSheet…) — LEVÉE (P7) : les sessions du
+  store figent à l'ouverture des bornes produites par le moteur, et le turnResolver re-clampe
+  de toute façon chaque décision issue d'une négociation (R2, double filet).
 - **Bornes de prêt, conditions fournisseur/client, delta de réputation** : les TYPES de bornes
   (BornesPret, BornesFournisseur, BornesClientGrandCompte, BornesReputation) sont définis par
-  la couche IA ; le moteur n'expose pas encore de calculateur dédié pour ces négociations —
-  le lot d'intégration devra les produire côté moteur (design en attendant).
+  la couche IA ; ~~le moteur n'expose pas encore de calculateur dédié~~ LEVÉE (P7) :
+  `engine/nego/bornes.ts` les produit côté moteur (bornesPret, bornesFournisseur,
+  bornesClientGC, bornesInterview + adaptateurs `…DepuisEtat`).
 - **Arbres de décision rules** : seuils (acceptation banquier à ratio dettes/CA < 0,6,
   revendication NAO à 55-95 % de la fourchette selon climat, contre-valo VC à 15-45 %…) = pur
   DESIGN de négociation, commentés dans `rules.ts` ; re-clampés par actions.ts de toute façon.
@@ -908,15 +924,18 @@ Approximations et conventions moteur (R8) :
 - **enFallback** : false quand rules est le provider CHOISI (aucune alternative dispo — mode
   assumé) ; true seulement quand un provider actif a échoué (invalide ×2, timeout, réseau) et
   que rules a pris le relais sur cette réponse.
+
 ## Codex « Permis d'entreprendre » (P8 amorcé — src/data/codex.ts)
 
 - **Durées légales citées en toutes lettres** dans certains corps de fiches (90 jours avant la
   première déclaration micro, 24 mois de CA nul avant radiation, DSN au 5 ou au 15, dates
   d'acomptes IS, CA12 au deuxième jour ouvré après le 1er mai, période contrôlable de trois
-  ans) : les paramètres correspondants n'existent pas encore dans `legalFR2026.ts` (ils sont
-  prévus par GUICHET-REEL.md §9.1). Toutes ces valeurs sont vérifiées CERTAIN par le rapport
-  fiscal 2026 ; les fiches devront basculer sur des `{ref:...}` quand le lot Guichet réel
-  créera les champs. Les montants en € et les taux en % passent, eux, déjà TOUS par `{ref:...}`
+  ans) : les champs correspondants existent DÉSORMAIS dans `legalFR2026.ts` depuis P5bis
+  (`micro.declarationCA.*`, `sortieRegimeApresMoisCANulConsecutifs`, `salaries.dsn.*`,
+  `tva.reelSimplifie.*`) — sauf la période contrôlable de trois ans, toujours non portée.
+  Toutes ces valeurs sont vérifiées CERTAIN par le rapport fiscal 2026 ; la bascule des corps
+  de fiches sur des `{ref:...}` est une amélioration post-1.0 (texte et données déjà
+  cohérents). Les montants en € et les taux en % passent, eux, déjà TOUS par `{ref:...}`
   (testé par regex dans `tests/data/codex.test.ts`).
 - **Trois racines de références** : `LEGAL_FR_2026`, `GROWTH_2026` et `INTL_2026` (seuil OSS)
   — les trois fichiers de vérité légale, conformément à R1.
@@ -929,26 +948,23 @@ Approximations et conventions moteur (R8) :
   et economie.gouv.fr qui refusent les clients non-navigateurs (403 anti-bot) — l'URL de la
   section R613 du CSS provient du rapport fiscal sourcé, les autres sont des racines de codes
   Légifrance stables (CGI, code de commerce) et la page DGCCRF canonique.
+
 ## Événements acte V (P8 amorce — engine/events/ + data/events.ts)
 
 - **Seuil d'acte 5 du tirage** : fallback effectif ≥ 1 000 (`TIRAGE_EVENEMENTS.seuilEffectifActe5`,
   DESIGN aligné sur le jalon s1000 et le critère d'effectif CSRD de `GROWTH_2026.seuils.csrd`,
-  verrouillé par test) — l'acte V RÉEL (entrée par filiale hors-UE ou IPO) sera dérivé par
-  `sim/acte.ts` au lot d'intégration P6. D'ici là `acteCourant` plafonne à 4 et le pool acte V
-  reste hors tirage dans la boucle mensuelle : les 34 défs sont taggées `actes: [5]`
-  UNIQUEMENT (choix volontaire pour ne pas bruiter les runs acte IV existants, la spec
-  autorisant ⊆ {4, 5}).
-- **Flags « signaux » sans intégrateur** : `OPA_HOSTILE_LANCEE` (l'issue boss — défense,
-  surenchère, perte de contrôle au-delà du seuil de l'offre obligatoire — se joue dans le
-  moteur au lot P6), `PROFIT_WARNING_EXIGE`, `CONTROLE_PILIER2` et `CONTROLE_PRIX_TRANSFERT`
-  posent un booléen d'état + une alerte, AUCUN montant n'est calculé à l'application : le
-  calcul (top-up sur le TEI minimal, réintégrations aux bornes de pleine concurrence)
-  appartient au moteur P6 sur `INTL_2026` (R2).
-- **Seuil de l'offre publique obligatoire (30 %)** : ABSENT des trois fichiers de vérité
-  légale ; les corps d'événements le désignent sans le chiffrer (« seuil réglementaire
-  déclenchant le dépôt obligatoire d'une offre publique », vérifié par test). À ajouter à
-  `growth2026.ts` par le lot P6 — les fichiers de vérité légale sont hors périmètre
-  d'écriture du lot événements (R8).
+  verrouillé par test) — LEVÉE (P6) : l'acte V RÉEL (effectif ≥ 1 000 OU filiale étrangère OU
+  cotation) est dérivé par `sim/acte.ts` et transmis au tirage par le turnResolver ; le pool
+  acte V (taggé `actes: [5]` uniquement) est tirable dès l'entrée en acte V.
+- **Flags « signaux »** : `OPA_HOSTILE_LANCEE`, `PROFIT_WARNING_EXIGE`, `CONTROLE_PILIER2` et
+  `CONTROLE_PRIX_TRANSFERT` posent un booléen d'état + une alerte, AUCUN montant n'est calculé
+  à l'application : le calcul (top-up sur le TEI minimal, réintégrations aux bornes de pleine
+  concurrence, boss OPA — défenses, perte de contrôle) est consommé par l'intégration P6 sur
+  `INTL_2026`/`GROWTH_2026` (R2).
+- **Seuil de l'offre publique obligatoire (30 %)** : ~~absent des trois fichiers de vérité
+  légale~~ LEVÉE (P6) : `GROWTH_2026.opa.seuilControle` (0,30 — L. 433-3 CMF) porte le seuil ;
+  les corps d'événements continuent de le désigner sans le chiffrer (« seuil réglementaire
+  déclenchant le dépôt obligatoire d'une offre publique », vérifié par test — R2).
 - **CHOC_CHANGE / EMBARGO_PAYS** : effets à durée portés par l'état (`chocsChange` /
   `embargos`, champs optionnels JSON purs — compat sauvegardes), purgés par
   `purgerEffetsExpires` ; un nouvel effet sur le MÊME pays REMPLACE le précédent (design,
@@ -1070,7 +1086,7 @@ Approximations et conventions moteur (R8) :
   turnResolver ne passe pas le paramètre `groupe` au tirage et ne pose jamais la vue
   `ExtensionEtatActe4.filiales` — le défaut dérive false même avec un groupe réel. Corriger
   changerait les pools de tirage des runs acte IV existants (garde-fou octet P6 prioritaire) :
-  à traiter par un lot qui assume la rupture de seed (P8 contenu ou P9 équilibrage).
+  report assumé post-1.0, à traiter par un lot qui assume la rupture de seed.
 - **Intégration fiscale** : le périmètre intégrable exclut désormais explicitement les
   filiales étrangères (art. 223 A — IS français requis) ; les filiales FR sans champ `pays`
   gardent le comportement P5 à l'identique.
@@ -1245,7 +1261,7 @@ du moteur sont RECOPIÉES côté présentation (le moteur reste seul juge à la 
   ne voit pas la méta — le seuil réduit
   `GUICHET_DESIGN.moisSansManquementPourMandatSiAnneeBlanche` (6) est référencé mais inerte ;
   le câblage (injection du profil dans les décisions ou paramètre moteur borné) est un lot
-  P8 UI/moteur à part.
+  UI/moteur à part, reporté post-1.0.
 - **« Contrôle blanc »** détecté par (contrôle URSSAF en attente au tour précédent) ∧ (aucun
   décaissement `LIBELLE_REDRESSEMENT_URSSAF` ce tour) — un choix d'événement qui éviterait le
   contrôle sans l'appliquer compterait comme blanc (approximation assumée, design).
@@ -1279,4 +1295,5 @@ du moteur sont RECOPIÉES côté présentation (le moteur reste seul juge à la 
 
 - Année légale figée : 2026 (pas d'évolution des barèmes en cours de partie, sauf trajectoires
   déjà votées : CVAE 2027/2028, facturation électronique 2027).
-- Impôts non modélisés à ce stade : taxe foncière, TVS/TAVS, C3S — à évaluer en P4-P5.
+- Impôts non modélisés : taxe foncière, TVS/TAVS, C3S — évalués en P4-P5 et écartés
+  (poids marginal sur la boucle de jeu), report assumé hors périmètre 1.0.

@@ -52,7 +52,14 @@ export function Accueil({
       ? 0
       : new Set(succesDebloques.filter((id) => INDEX_ACHIEVEMENTS.has(id))).size
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-8 bg-fond px-4 py-10 text-texte">
+    // La clé bascule quand les dossiers arrivent d'IndexedDB : React remonte le sous-arbre
+    // entier (nœuds neufs — aucun « layout shift » compté, la colonne centrée se recale sans
+    // décalage cumulé). Rendu identique au pixel près pour le contenu inchangé, aucun état
+    // interne à perdre ici.
+    <main
+      key={slots.length === 0 ? 'guichet-attente' : 'guichet-pret'}
+      className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-8 bg-fond px-4 py-10 text-texte"
+    >
       <header className="text-center">
         <p className="libelle-cerfa mb-2 text-sm opacity-75">
           République française — Guichet unique des empires

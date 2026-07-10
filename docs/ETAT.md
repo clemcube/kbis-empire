@@ -1,6 +1,10 @@
 # ÉTAT DU PROJET — KBIS : EMPIRE
 
-Dernière mise à jour : 2026-07-10 — P0 à P8 terminés. P8 COMPLET : contenu (206 événements actes I-V, codex 24 fiches, 33 succès, tutoriel 9 étapes), méta-progression persistée entre les runs, coach tutoriel + toasts/vitrine de succès, pass DA focal, PWA hors-ligne. QA finale P8 : 1519 tests verts / 0 rouge, 6 portes (test, typecheck, audit-legal, build, verifier-dist, bench).
+Dernière mise à jour : 2026-07-10 — **P0 à P9 terminés : projet TERMINÉ (1.0.0)**. QA de
+release passée : definition of done vérifiée point par point, 6 portes vertes (`npm test`
+1519/1519, `typecheck`, `audit-legal`, `build`, `verifier-dist`, `bench` médiane
+0,80 ms/tour), goldens T1-T22 intacts. Ne restent que les actes de déploiement (voir
+« Reste à faire au déploiement » en fin de document).
 
 ## Phases
 
@@ -15,7 +19,9 @@ Dernière mise à jour : 2026-07-10 — P0 à P8 terminés. P8 COMPLET : contenu
   négociation, jauge, réglages, saviez-vous, codex)
 - [x] **P8** Contenu (206 événements, codex 24 fiches, 33 achievements, tutoriel 9 étapes)
   + DA pass focal + PWA hors-ligne
-- [ ] P9 Équilibrage (/simulate 100), Lighthouse ≥ 90, déploiement
+- [x] **P9** Équilibrage (campagne 1.0, 3 600 parties), audits Lighthouse (90-99 local en
+  conditions fidèles), QA de release (definition of done point par point) — **projet
+  TERMINÉ (1.0.0)** ; seuls les actes de déploiement restent (section dédiée en fin de doc)
 
 ## Notes de séquencement
 
@@ -1310,18 +1316,115 @@ du tirage — `multPoidsParId` P5bis + `filialesEtrangeres` acte V, conservés t
 - **LIMITES.md** : note « auto-signaux du tutoriel partiels » PÉRIMÉE corrigée (ancres UI
   livrées) + périmètre du test d'intégration P8 — aucun nouvel APPROX moteur.
 
-## Prochaine étape : P9 — équilibrage, audits, déploiement (definition of done)
+### P9 — campagne d'équilibrage 1.0 (balance-bot) — 2026-07-10
 
-- **Équilibrage** : `/simulate` étendu aux actes III-V (worker Comlink et bench CI déjà
-  livrés) ; campagne 100 seeds × 3 difficultés par archétype + `balance-report` ; corriger
-  l'anomalie `marketplace-services` (meurt plus en DECOUVERTE qu'en CAUCHEMAR — politique
-  d'embauche du bot headless déficitaire).
-- **Audits** : Lighthouse ≥ 90 sur l'URL GitHub Pages RÉELLE (verifier-dist ne couvre que
-  l'autonomie du build) ; piège de focus complet des modales (backlog DA).
-- **Déploiement** : publication GitHub Pages (CI `deploy` gué sur check + bench) + fumée
-  hors-ligne PWA sur l'URL publiée.
-- **Reste noté (reports assumés)** : décision de cession des titres apportés (déchéance
+- **Campagne : 12 archétypes × 3 difficultés × 100 seeds × 60 mois (3 600 parties, seeds
+  1000-1099)** — rapports régénérés (`docs/balance/simulate-*-100.{json,md}`, `RAPPORT.md`)
+  + nouveau **`docs/balance/RAPPORT-1.0.md`** (rapport de release : survie, tréso p10/p50/p90,
+  scores, causes de game over, atteinte des actes, morts injustes, avant/après).
+- **Anomalie `marketplace-services` corrigée à la RACINE** (LIMITES.md levée) : la politique
+  headless (`scripts/simulate.ts`) n'embauche plus que si la masse salariale projetée est
+  SOUTENABLE — marge nette d'un salarié à pleine capacité (− prélèvements micro proportionnels
+  au CA en IR_MICRO, via `calcMicroSocial`) ≥ 1,1 × coût employeur (`coutEmployeur`) ;
+  licenciement symétrique à 1,0 (hystérésis 10 %) sur la marge nette facturée 3 mois vs coût
+  chargé de l'équipe (l'ancien critère « CA < masse brute » ne se déclenchait jamais).
+  Effets : marketplace 37→100 % DEC, saas 46→100 % REA / 24→100 % CAU, studio 60→100 % DEC,
+  greentech (inversion REA<CAU) résorbée, conseil-b2b 72/17/0 → 100/100/100 (sa mortalité
+  venait EXCLUSIVEMENT de l'embauche micro déficitaire : un essai 2 850→2 300 € de coûts
+  fixes a été ANNULÉ après contre-test — à 2 850 avec la politique corrigée, 100 % partout).
+- **Cibles de release** : DECOUVERTE ≥ 95 % TENUE (100 % × 12 archétypes, 0 game over sur
+  1 200 parties) ; DECOUVERTE jamais plus mortelle que CAUCHEMAR TENUE partout ; zéro mort
+  précoce ≤ 12 mois sur 3 600 parties (première mort : M36) ; REALISTE/CAUCHEMAR dans les
+  fourchettes 70-90/40-70 pour les archétypes à variance (agro-bio 100/78/60, food-truck,
+  ecom, plombier), au-dessus pour les autres — documenté dans RAPPORT-1.0 §Anomalies : le
+  bot défensif quasi optimal sur-performe le joueur moyen visé par la spec, et l'effet
+  falaise du break-even solo (100 %→17 % sur ±150 €/mois de coûts fixes) rend un durcissement
+  aveugle injuste. `DIFFICULTES` verrouillé « cahier des charges » par test : non touché.
+- **Bot P5bis+ vérifié** : signe toutes les déclarations (`signerToutParapheur`, pièges
+  CAUCHEMAR exclus moteur), ne peut pas mourir d'un mandat EC impayé (jamais souscrit —
+  `mandatEC.actif` posé uniquement par décision explicite), CFE/1447-C/CA12/solde IS armés
+  et payés : zéro radiation par manquement déclaratif sur la campagne.
+- **`scripts/simulate.ts`** : + métriques `acteMax`/`atteinteActes` (acte ≥ II : plombier
+  100 %, ecom 91 % DEC ; acte III 0 % par construction — la politique ne joue ni levées ni
+  pools, noté LIMITES.md). **Aucun fichier de `src/` modifié** (archetypes.ts intact après
+  contre-test, SIM_DESIGN/DIFFICULTES/paramètres légaux intouchés — R1).
+- **Portes : `npm test` 1519/1519 ✓ (goldens T1-T22 intacts, zéro attendu recalibré),
+  typecheck ✓, audit-legal ✓.**
+
+### P9 — audit Lighthouse local de release (devops) — 2026-07-10
+
+- **Mesure locale** (build servi par `vite preview`, Chrome headless, mobile) — avant :
+  perf 78 / a11y 97 / best-practices 100 (FCP 3,9 s, LCP 4,1 s : rien ne peint avant le
+  montage React ; CLS 0). Après correctifs : **perf 88 / a11y 97 / bp 100** en throttling
+  simulé sur localhost, **90 / 97 / 100** en `--throttling-method=devtools`, **99 / 97 / 100**
+  contre un serveur local gzip à débit fini (~13 Mbit/s — l'ordre des peintures observé y est
+  celui de la production). CLS final 0, TBT 0 ms.
+- **Artefact documenté (pourquoi 88 en simulé sur localhost)** : Lantern ancre sa simulation
+  sur le run observé ; sur localhost, `index.js` finit de charger (~65 ms) AVANT la première
+  peinture observée (~80 ms), donc le simulateur enchaîne tout le JS dans le chemin critique
+  du FCP/LCP. Mesure fidèle dès que la CSS gagne la course (Pages, ou serveur à débit fini).
+  **La mesure de release reste à refaire sur l'URL GitHub Pages réelle au déploiement.**
+- **Correctifs (faible risque, zéro refonte)** :
+  1. `index.html` — splash statique dans `#root` : réplique exacte de l'en-tête de l'Accueil
+     (kicker, h1, intro — mêmes métriques typographiques), peinte dès HTML+CSS, remplacée
+     telle quelle par React au montage ; + `@font-face` de repli `size-adjust: 104 %`
+     (Public Sans est ~2 % plus large qu'Helvetica — mesuré : sans ajustement, la repeinture
+     React « plus grande » reprenait le LCP tardivement, la taille LCP étant figée à la
+     première peinture de chaque élément).
+  2. `vite.config.ts` — plugin `kbis:preload-polices` : injecte au build les `<link
+     rel="preload">` des woff2 hashés (Bricolage display + Public Sans corps, subsets latins).
+  3. `Accueil.tsx` — `key` du `<main>` basculée quand les dossiers arrivent d'IndexedDB :
+     remontage complet du sous-arbre = nœuds neufs = zéro layout shift compté (le CLS observé
+     0,186 venait de la Carte « Dossiers enregistrés » passant de 1 ligne à 4 dans la colonne
+     centrée — décalage réel que le splash rendait visible).
+  4. `Cockpit.tsx` — `GraphiqueTreso` en `React.lazy` + `Suspense` (gabarit = même Carte) :
+     le chunk `graphiques` (recharts/d3, ~106 kB gzip) sort du chemin critique de la première
+     peinture de TOUS les écrans ; toujours précaché par la PWA (hors-ligne intact).
+     1 test adapté (`cockpit.test.tsx` : `getBy` → `await findBy`, même contrat).
+- **Portes** : `npm test` 1519/1519 ✓ (3 runs, exit 0 — goldens intacts), typecheck ✓,
+  audit-legal ✓, build ✓, verifier-dist ✓ (dist autonome, sw.js + manifest servis, WebLLM
+  hors precache). Aucun commit (mission d'audit).
+
+### P9 — QA de release 1.0.0 — 2026-07-10
+
+- **Definition of done vérifiée point par point** (preuves consignées au rapport de mission) :
+  T1-T22 verts tels quels (24 fichiers `tests/golden/`, zéro attendu recalibré) ; property
+  tests fast-check systématiques (18 fichiers, 49 `fc.assert` — bilans/réconciliation tréso
+  exacte, Σ capital = 1, monotonies et continuités fiscales, déterminisme) ; audit-legal
+  vert ; Sprint ET Empire jouables prouvés via le store (`tests/integration/` : sprint 60
+  mois + acte3/acte4/acte5/guichet/p7/p8 en EMPIRE) ; couche IA complète (WebLLM + 4 APIs
+  Groq/Gemini/OpenRouter/Ollama + rules, fallback transparent jaugé, 11 personas Zod) ;
+  bench R9 médiane 0,80 ms/tour acte V (budget < 200 ms, marge ×250) ; saves IndexedDB
+  3 slots + autosave + export/import JSON (méta fusionnée) ; PWA hors-ligne (precache 28
+  entrées, WebLLM exclu, `verifier-dist` vert) ; zéro chiffre légal hors `src/data/` ;
+  Lighthouse 90-99/97/100 en local (conditions fidèles) avec RÉSERVE : confirmation sur
+  l'URL Pages réelle au déploiement ; 1519 tests ≥ 300 exigés.
+- **6 portes repassées le même jour** : `npm test` 1519/1519 (113 fichiers), `typecheck`,
+  `audit-legal`, `build`, `verifier-dist` (entrée 233 kB gzip, budget 400), `bench`
+  (médiane 0,80 ms, p95 1,53 ms, max 2,07 ms) — toutes vertes, zéro correctif moteur.
+- **Docs de release** : ETAT.md (P9 coché, projet TERMINÉ), CHANGELOG [1.0.0], LIMITES.md
+  relu — 9 entrées périmées corrigées au patron « ~~…~~ LEVÉE » (alertes d'événements
+  consommées depuis P4, codex branché depuis P7, coût de cotation décaissé depuis P6,
+  bornes de négociation moteur livrées en P7, seuil OPA porté par `GROWTH_2026.opa`, acte V
+  réel dérivé depuis P6, champs P5bis du codex, échéances « P8/P9 » reformulées post-1.0)
+  — AUCUNE entrée moteur nouvelle (zéro APPROX ajouté) ; README.md réécrit (pitch, portes,
+  captures textuelles, crédits). Rien commité (mission QA).
+
+## Reste à faire au déploiement (seuls actes restants — le code est terminé)
+
+1. **Push GitHub** : publier main (la CI `ci.yml` enchaîne check → bench → deploy).
+2. **Activer GitHub Pages** sur le dépôt (source : workflow) et vérifier l'URL publiée.
+3. **Lighthouse sur l'URL RÉELLE** : confirmer perf ≥ 90 / a11y ≥ 90 (mesure locale déjà à
+   90-99/97 en conditions fidèles ; l'artefact localhost 88 est documenté au delta P9 audit).
+4. **Fumée PWA publiée** : première visite en ligne → coupure réseau → rechargement : le jeu
+   doit rester jouable (precache), WebLLM restant opt-in en ligne.
+- **Mineurs connus (non bloquants)** : `heading-order` (un `h3` sous `h1` sans `h2`, a11y
+  déjà 97), source maps absentes (best-practices déjà 100), piège de focus complet des
+  modales (backlog DA).
+- **Reports assumés post-1.0** : décision de cession des titres apportés (déchéance
   150-0 B ter + PFU), événements `groupeRequis` hors tirage (rupture de seed à assumer),
   branchement OSS/export UE pour rendre `PREMIER_EXPORT_UE` détectable, raccourci « année
   blanche » → mandat EC à 6 mois (méta → moteur, LIMITES P8), plafond du versement mobilité
-  non branché (LIMITES P4). Docs de conception : `docs/PEDAGOGIE.md`, `docs/GUICHET-REEL.md`.
+  non branché (LIMITES P4), politique de bot actes III-V (mesure d'atteinte d'acte III),
+  identifiants de modèles IA gratuits à re-vérifier périodiquement. Docs de conception :
+  `docs/PEDAGOGIE.md`, `docs/GUICHET-REEL.md`.

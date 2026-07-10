@@ -168,9 +168,11 @@ describe('Cockpit — rapport du mois et échéancier', () => {
     expect(screen.getByText(/Besoin en fonds de roulement/)).toBeInTheDocument()
   })
 
-  it('imprime le relevé de trésorerie (Recharts) dès deux mois d’historique', () => {
+  it('imprime le relevé de trésorerie (Recharts) dès deux mois d’historique', async () => {
     monterCockpit()
-    expect(screen.getByTestId('recharts-linechart')).toBeInTheDocument()
+    // findBy : le relevé est chargé en différé (React.lazy) pour sortir recharts du chemin
+    // critique de la première peinture — même contrat, résolution asynchrone.
+    expect(await screen.findByTestId('recharts-linechart')).toBeInTheDocument()
   })
 })
 

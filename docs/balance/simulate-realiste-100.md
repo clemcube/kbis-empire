@@ -3,35 +3,30 @@
 - Parties : **100 par archétype** (archetype = all), horizon **60 mois**, seeds 1000 à 1099.
 - Scénario : créateur avec ARE (40 €/j, 24 mois de droits), statut de départ recommandé par archétype.
 - Politique : heuristique jouable documentée dans `scripts/simulate.ts` (POLITIQUE_DESIGN).
-- **Survie médiane tous archétypes à 60 mois : 99 %**
+- **Survie médiane tous archétypes à 60 mois : 100 %**
 
 ## Synthèse par archétype
 
-| Archétype | S@12 | S@24 | S@36 | S@48 | S@60 | Tréso méd. (p10 / p90) | CA annuel méd. | Score méd. (p10 / p90) | Game over |
-|---|---|---|---|---|---|---|---|---|---|
-| Food-truck | 100 % | 100 % | 100 % | 100 % | 100 % | 65 654 € (39 245 € / 95 225 €) | 143 303 € | 39 615 € (0 € / 107 275 €) | aucune |
-| E-commerce de niche | 100 % | 100 % | 100 % | 100 % | 100 % | 47 724 € (21 308 € / 91 258 €) | 166 560 € | 0 € (0 € / 31 987 €) | aucune |
-| SaaS B2B | 100 % | 100 % | 100 % | 73 % | 47 % | -668 € (-1 913 € / 12 255 €) | 96 221 € | 0 € (0 € / 968 €) | radiation×52, LJ×1 |
-| Atelier de découpe laser | 100 % | 100 % | 100 % | 100 % | 99 % | 103 443 € (11 020 € / 142 259 €) | 268 898 € | 31 575 € (0 € / 98 688 €) | radiation×1 |
-| Conseil B2B | 100 % | 100 % | 100 % | 100 % | 97 % | 36 338 € (2 362 € / 67 866 €) | 124 191 € | 51 569 € (0 € / 118 492 €) | radiation×3 |
-| Salon de coiffure | 100 % | 100 % | 100 % | 100 % | 100 % | 231 862 € (191 625 € / 270 646 €) | 192 856 € | 372 874 € (275 095 € / 445 182 €) | aucune |
-| Plombier-chauffagiste | 100 % | 100 % | 100 % | 100 % | 99 % | 46 774 € (13 628 € / 84 826 €) | 211 708 € | 3 649 € (0 € / 84 079 €) | radiation×1 |
-| Boulangerie artisanale | 100 % | 100 % | 100 % | 100 % | 100 % | 117 257 € (94 361 € / 132 149 €) | 134 479 € | 136 216 € (81 082 € / 164 917 €) | aucune |
-| Marketplace de services | 100 % | 100 % | 100 % | 96 % | 90 % | 72 842 € (-2 168 € / 88 872 €) | 67 494 € | 70 113 € (0 € / 101 442 €) | radiation×9, LJ×1 |
-| Greentech — efficacité énergétique | 100 % | 100 % | 100 % | 89 % | 85 % | 48 732 € (-4 465 € / 80 344 €) | 199 173 € | 0 € (0 € / 28 173 €) | radiation×10, LJ×5 |
-| Maraîchage bio & circuits courts | 100 % | 100 % | 100 % | 100 % | 99 % | 28 297 € (2 160 € / 60 089 €) | 154 800 € | 0 € (0 € / 38 557 €) | radiation×1 |
-| Studio de jeu vidéo | 100 % | 100 % | 81 % | 74 % | 74 % | 33 083 € (-1 105 € / 54 154 €) | 125 568 € | 15 003 € (0 € / 63 817 €) | radiation×26 |
+| Archétype | S@12 | S@24 | S@36 | S@48 | S@60 | Tréso méd. (p10 / p90) | CA annuel méd. | Score méd. (p10 / p90) | Acte ≥ II | Acte ≥ III | Game over |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Food-truck | 100 % | 100 % | 100 % | 100 % | 98 % | 37 758 € (7 279 € / 70 475 €) | 140 289 € | 0 € (0 € / 37 144 €) | 0 % | 0 % | LJ×2 |
+| E-commerce de niche | 100 % | 100 % | 100 % | 100 % | 95 % | 24 426 € (-2 577 € / 57 946 €) | 167 893 € | 0 € (0 € / 0 €) | 32 % | 0 % | LJ×5 |
+| SaaS B2B | 100 % | 100 % | 100 % | 100 % | 100 % | 81 398 € (72 410 € / 88 204 €) | 66 861 € | 113 757 € (96 538 € / 129 308 €) | 0 % | 0 % | aucune |
+| Atelier de découpe laser | 100 % | 100 % | 100 % | 100 % | 100 % | 108 397 € (26 600 € / 144 408 €) | 274 987 € | 38 409 € (0 € / 109 108 €) | 0 % | 0 % | aucune |
+| Conseil B2B | 100 % | 100 % | 100 % | 100 % | 100 % | 22 254 € (11 988 € / 34 198 €) | 65 812 € | 10 943 € (0 € / 35 143 €) | 0 % | 0 % | aucune |
+| Salon de coiffure | 100 % | 100 % | 100 % | 100 % | 100 % | 224 803 € (184 747 € / 271 595 €) | 187 207 € | 361 304 € (259 669 € / 447 678 €) | 0 % | 0 % | aucune |
+| Plombier-chauffagiste | 100 % | 100 % | 100 % | 100 % | 100 % | 56 134 € (24 906 € / 84 799 €) | 228 394 € | 25 934 € (0 € / 98 217 €) | 100 % | 0 % | aucune |
+| Boulangerie artisanale | 100 % | 100 % | 100 % | 100 % | 100 % | 115 004 € (95 182 € / 130 015 €) | 132 351 € | 132 349 € (69 471 € / 167 078 €) | 0 % | 0 % | aucune |
+| Marketplace de services | 100 % | 100 % | 100 % | 100 % | 100 % | 76 869 € (63 383 € / 91 799 €) | 67 853 € | 85 897 € (60 276 € / 115 933 €) | 0 % | 0 % | aucune |
+| Greentech — efficacité énergétique | 100 % | 100 % | 100 % | 100 % | 100 % | 94 235 € (83 083 € / 102 921 €) | 131 362 € | 81 927 € (63 840 € / 98 790 €) | 0 % | 0 % | aucune |
+| Maraîchage bio & circuits courts | 100 % | 100 % | 100 % | 98 % | 78 % | 1 215 € (-3 799 € / 27 622 €) | 153 832 € | 0 € (0 € / 0 €) | 0 % | 0 % | LJ×20, radiation×2 |
+| Studio de jeu vidéo | 100 % | 100 % | 100 % | 100 % | 100 % | 80 993 € (73 005 € / 88 054 €) | 74 547 € | 108 452 € (92 614 € / 122 101 €) | 0 % | 0 % | aucune |
 
 ## Seeds aberrantes à rejouer
 
-- **SaaS B2B** : 1015 (mort mois 41, LIQUIDATION_JUDICIAIRE), 1021 (mort mois 42, RADIATION), 1035 (mort mois 39, RADIATION), 1037 (mort mois 39, RADIATION), 1054 (mort mois 42, RADIATION)
-- **Atelier de découpe laser** : 1037 (mort mois 54, RADIATION)
-- **Conseil B2B** : 1015 (mort mois 60, RADIATION), 1037 (mort mois 50, RADIATION), 1049 (mort mois 56, RADIATION)
-- **Plombier-chauffagiste** : 1037 (mort mois 56, RADIATION)
-- **Marketplace de services** : 1019 (mort mois 50, RADIATION), 1042 (mort mois 42, RADIATION), 1064 (mort mois 45, RADIATION), 1069 (mort mois 41, RADIATION), 1086 (mort mois 43, LIQUIDATION_JUDICIAIRE)
-- **Greentech — efficacité énergétique** : 1001 (mort mois 42, RADIATION), 1002 (mort mois 43, RADIATION), 1009 (mort mois 41, RADIATION), 1034 (mort mois 42, RADIATION), 1066 (mort mois 37, LIQUIDATION_JUDICIAIRE)
-- **Maraîchage bio & circuits courts** : 1037 (mort mois 57, RADIATION)
-- **Studio de jeu vidéo** : 1023 (mort mois 25, RADIATION), 1031 (mort mois 27, RADIATION), 1050 (mort mois 26, RADIATION), 1060 (mort mois 27, RADIATION), 1094 (mort mois 26, RADIATION)
+- **Food-truck** : 1037 (mort mois 60, LIQUIDATION_JUDICIAIRE), 1067 (mort mois 52, LIQUIDATION_JUDICIAIRE)
+- **E-commerce de niche** : 1035 (mort mois 57, LIQUIDATION_JUDICIAIRE), 1037 (mort mois 60, LIQUIDATION_JUDICIAIRE), 1052 (mort mois 55, LIQUIDATION_JUDICIAIRE), 1068 (mort mois 54, LIQUIDATION_JUDICIAIRE), 1094 (mort mois 60, LIQUIDATION_JUDICIAIRE)
+- **Maraîchage bio & circuits courts** : 1005 (mort mois 50, LIQUIDATION_JUDICIAIRE), 1015 (mort mois 52, LIQUIDATION_JUDICIAIRE), 1021 (mort mois 43, LIQUIDATION_JUDICIAIRE), 1035 (mort mois 52, LIQUIDATION_JUDICIAIRE), 1052 (mort mois 40, LIQUIDATION_JUDICIAIRE)
 
 ## Morts précoces (candidates « morts injustes »)
 

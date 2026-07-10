@@ -7,9 +7,22 @@
 //                     (part < 5 % → −2 %, part > 15 % → +1 %), borné à ±15 % du prixReference ;
 //   - marketing     : 4 % du CA facturé mensuel moyen (fenêtre 12 mois), plancher 100 € ;
 //   - embauche      : 1 CDI (brut par défaut de l'archétype) si carnet > 1,5 × capacité estimée
-//                     ET tréso > 4 × (loyer + coûts fixes) — jamais le mois d'un licenciement ;
-//   - licenciement  : dernier embauché si le CA facturé des 3 derniers mois est inférieur à la
-//                     masse salariale brute de la même période ;
+//                     ET tréso > 4 × (loyer + coûts fixes) ET masse salariale projetée SOUTENABLE :
+//                     la marge NETTE qu'un salarié peut dégager à pleine capacité
+//                     (capaciteUnitesParSalarie × prixVente × margeBrute, MOINS les prélèvements
+//                     micro proportionnels au CA si le régime est IR_MICRO — en micro, le CA du
+//                     salarié est cotisé au premier euro sans déduire son coût) doit couvrir
+//                     1,1 × son coût employeur projeté (coutEmployeur/calcMicroSocial, fonctions
+//                     moteur pures — le même calcul de coin de table qu'un joueur devant l'écran
+//                     d'embauche). Correctif P9 : sans ce garde-fou, les archétypes dont
+//                     l'embauche est structurellement déficitaire (marketplace, saas, greentech,
+//                     studio ; conseil et agro en micro) mouraient PLUS en DECOUVERTE (demande
+//                     dopée ⇒ carnet plein ⇒ embauches à perte en chaîne) qu'en CAUCHEMAR —
+//                     jamais le mois d'un licenciement ;
+//   - licenciement  : dernier embauché si la marge nette facturée des 3 derniers mois
+//                     (CA × margeBrute − prélèvements micro le cas échéant) est inférieure au
+//                     coût employeur CHARGÉ de l'équipe sur la même période — l'équipe ne se
+//                     paie plus, même en oubliant le loyer ;
 //   - rémunération  : 0 tant que l'ARE court (cumul intégral), sinon 60 % du flux net mensuel
 //                     moyen (fenêtre 6 mois) s'il est positif ;
 //   - relances      : toujours ;
@@ -26,6 +39,9 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { ARCHETYPES } from '../src/data/archetypes'
 import { EVENTS_ACTES_1_2 } from '../src/data/events'
+import { calcMicroSocial } from '../src/engine/fiscal/microSocial'
+import { coutEmployeur } from '../src/engine/fiscal/salaryCost'
+import { acteCourant } from '../src/engine/sim/acte'
 import { creerPartie } from '../src/engine/sim/init'
 import { resoudreTour } from '../src/engine/sim/turnResolver'
 import { calculerScoreV1 } from '../src/engine/sim/score'
@@ -56,7 +72,13 @@ export const POLITIQUE_DESIGN = {
   /** Embauche si le carnet dépasse 1,5 mois de capacité ET 4 mois de coûts de structure en caisse. */
   ratioCarnetEmbauche: 1.5,
   ratioTresoEmbauche: 4,
-  /** Licenciement si le CA facturé de la fenêtre < masse salariale brute de la même fenêtre. */
+  /**
+   * Soutenabilité (correctif P9, anomalie marketplace-services) : n'embaucher que si la marge
+   * brute d'un salarié à pleine capacité couvre au moins 1,1 × son coût employeur projeté.
+   * La bande de 10 % au-dessus du licenciement (déclenché à 1,0) évite l'oscillation.
+   */
+  margeSecuriteEmbauche: 1.1,
+  /** Licenciement si la marge brute facturée de la fenêtre < coût employeur chargé de la même fenêtre. */
   fenetreLicenciementMois: 3,
   /** Rémunération du fondateur hors ARE : 60 % du flux net mensuel moyen positif. */
   tauxRemunerationFondateur: 0.6,
@@ -133,22 +155,47 @@ export function politiqueHeuristique(etat: EtatPartie): DecisionsMensuelles {
       multiplicateurActif(etat, 'CAPACITE_MULT') +
     etat.salaries.reduce((somme, s) => somme + s.productiviteUnitesMois, 0)
 
-  // Licenciement : CA facturé des 3 derniers mois < masse salariale brute de la même période.
+  // Marge nette d'un CA facturé : marge brute moins, en régime micro, les prélèvements
+  // proportionnels au CA (calcMicroSocial — en micro le CA est cotisé au premier euro,
+  // sans déduire le coût d'un éventuel salarié).
+  const margeNette = (ca: number): number => {
+    const brute = ca * (archetype?.margeBrute ?? 1)
+    if (etat.entreprise.regimeImposition !== 'IR_MICRO' || archetype === undefined) return brute
+    return brute - calcMicroSocial({ categorie: archetype.categorieMicro, ca }).totalPrelevements
+  }
+
+  // Licenciement : la marge nette facturée des 3 derniers mois ne couvre plus le coût
+  // employeur chargé de l'équipe sur la même période — l'équipe ne se paie plus, même en
+  // oubliant loyer et coûts fixes.
   const fenetreCA = historique.slice(-p.fenetreLicenciementMois)
-  const masseSalarialeBrute = etat.salaries.reduce((somme, s) => somme + s.brutMensuel, 0)
+  const effectif = etat.salaries.length
+  const masseSalarialeChargee = etat.salaries.reduce(
+    (somme, s) => somme + coutEmployeur({ brutMensuel: s.brutMensuel, effectif }).coutTotal,
+    0,
+  )
   const licenciementRequis =
     etat.salaries.length > 0 &&
     fenetreCA.length >= p.fenetreLicenciementMois &&
-    fenetreCA.reduce((somme, r) => somme + r.caFacture, 0) <
-      p.fenetreLicenciementMois * masseSalarialeBrute
+    margeNette(fenetreCA.reduce((somme, r) => somme + r.caFacture, 0)) <
+      p.fenetreLicenciementMois * masseSalarialeChargee
   const dernierEmbauche = licenciementRequis
     ? [...etat.salaries].sort((a, b) => b.moisEmbauche - a.moisEmbauche)[0]
     : undefined
 
-  // Embauche (jamais le mois d'un licenciement) : carnet ET trésorerie au vert.
+  // Embauche (jamais le mois d'un licenciement) : carnet ET trésorerie au vert ET masse
+  // salariale projetée soutenable — la marge nette d'un salarié à pleine capacité doit couvrir
+  // 1,1 × son coût employeur (correctif P9 : les embauches structurellement déficitaires
+  // faisaient mourir marketplace/saas/greentech/studio d'autant plus que la demande était dopée).
   const coutsStructure = etat.entreprise.loyerMensuel + etat.entreprise.coutsFixesMensuels
+  const embaucheSoutenable =
+    archetype !== undefined &&
+    margeNette(archetype.capaciteUnitesParSalarie * prixVente) >=
+      p.margeSecuriteEmbauche *
+        coutEmployeur({ brutMensuel: archetype.brutMensuelEmbaucheDefaut, effectif: effectif + 1 })
+          .coutTotal
   const embaucheRequise =
     !licenciementRequis &&
+    embaucheSoutenable &&
     archetype !== undefined &&
     etat.carnetCommandesUnites > p.ratioCarnetEmbauche * capacite &&
     etat.treso > p.ratioTresoEmbauche * coutsStructure
@@ -213,6 +260,8 @@ export interface ResultatPartie {
   tresoFinale: number
   /** CA facturé des 12 derniers mois joués. */
   caAnnuelFinal: number
+  /** Acte le plus avancé atteint pendant la run (1-5, via acteCourant à chaque tour). */
+  acteMax: number
   score: number
   titre: string
 }
@@ -230,6 +279,8 @@ export interface StatsArchetype {
   score: { mediane: number; p10: number; p90: number }
   /** Comptage par cause ('VIVANTE' pour les parties arrivées au bout). */
   causes: Record<string, number>
+  /** Fraction des runs ayant atteint au moins l'acte II / l'acte III. */
+  atteinteActes: { acte2: number; acte3: number }
   /** Seeds des morts les plus précoces (à rejouer à la main). */
   seedsAberrantes: number[]
   /** Morts avant le mois SEUIL_MORT_PRECOCE_MOIS : candidates « morts injustes ». */
@@ -273,8 +324,10 @@ export function simulerPartie(input: {
     areMoisDroits: SCENARIO_SIMULATION.areMoisDroits,
   })
   let moisMort: number | null = null
+  let acteMax = 1
   for (let m = 1; m <= input.mois; m++) {
     etat = resoudreTour(etat, politiqueHeuristique(etat)).etat
+    acteMax = Math.max(acteMax, acteCourant(etat))
     if (etat.gameOver !== null) {
       moisMort = m
       break
@@ -292,6 +345,7 @@ export function simulerPartie(input: {
     gameOver: etat.gameOver,
     tresoFinale: etat.treso,
     caAnnuelFinal,
+    acteMax,
     score,
     titre,
   }
@@ -349,6 +403,16 @@ export function calculerStatsArchetype(
       p90: percentile(scores, 0.9),
     },
     causes,
+    atteinteActes: {
+      acte2:
+        parties.length > 0
+          ? parties.filter((p) => p.acteMax >= 2).length / parties.length
+          : 0,
+      acte3:
+        parties.length > 0
+          ? parties.filter((p) => p.acteMax >= 3).length / parties.length
+          : 0,
+    },
     seedsAberrantes: mortes.slice(0, 5).map((p) => p.seed),
     mortsPrecoces: mortes.filter((p) => (p.moisMort ?? 0) <= SEUIL_MORT_PRECOCE_MOIS).length,
     parties,
@@ -529,8 +593,8 @@ export function genererMarkdown(sortie: SortieSimulation): string {
     '',
     '## Synthèse par archétype',
     '',
-    `| Archétype | ${jalons.map((j) => `S@${j}`).join(' | ')} | Tréso méd. (p10 / p90) | CA annuel méd. | Score méd. (p10 / p90) | Game over |`,
-    `|---|${jalons.map(() => '---').join('|')}|---|---|---|---|`,
+    `| Archétype | ${jalons.map((j) => `S@${j}`).join(' | ')} | Tréso méd. (p10 / p90) | CA annuel méd. | Score méd. (p10 / p90) | Acte ≥ II | Acte ≥ III | Game over |`,
+    `|---|${jalons.map(() => '---').join('|')}|---|---|---|---|---|---|`,
   ]
   for (const s of Object.values(sortie.archetypes)) {
     lignes.push(
@@ -538,6 +602,7 @@ export function genererMarkdown(sortie: SortieSimulation): string {
         `${euros(s.treso.mediane)} (${euros(s.treso.p10)} / ${euros(s.treso.p90)}) | ` +
         `${euros(s.caAnnuelMedian)} | ` +
         `${euros(s.score.mediane)} (${euros(s.score.p10)} / ${euros(s.score.p90)}) | ` +
+        `${pourcent(s.atteinteActes.acte2)} | ${pourcent(s.atteinteActes.acte3)} | ` +
         `${resumeCauses(s.causes)} |`,
     )
   }

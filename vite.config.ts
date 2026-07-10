@@ -1,13 +1,49 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+
+// Injecte au build des <link rel="preload"> pour les deux polices au-dessus de la ligne de
+// flottaison (display Bricolage + corps Public Sans, subsets latins) : leurs noms sont hashés
+// par Rollup, impossibles à écrire en dur dans index.html. Le splash peint ainsi directement
+// avec les métriques finales (LCP stable, pas de re-mise en page au swap). Sans
+// correspondance, no-op — aucun risque de casser le build.
+const POLICES_A_PRECHARGER = [
+  /bricolage-grotesque-latin-opsz-normal-[^/]+\.woff2$/,
+  /public-sans-latin-wght-normal-[^/]+\.woff2$/,
+]
+
+function preloadPolices(): Plugin {
+  return {
+    name: 'kbis:preload-polices',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      const html = bundle['index.html']
+      if (html === undefined || html.type !== 'asset') return
+      const balises = POLICES_A_PRECHARGER.map((motif) =>
+        Object.keys(bundle).find((nom) => motif.test(nom)),
+      )
+        .filter((nom): nom is string => nom !== undefined)
+        .map(
+          (nom) =>
+            `<link rel="preload" as="font" type="font/woff2" crossorigin href="./${nom}" />`,
+        )
+      if (balises.length === 0) return
+      html.source = String(html.source).replace(
+        '</title>',
+        `</title>\n    ${balises.join('\n    ')}`,
+      )
+    },
+  }
+}
 
 export default defineConfig({
   base: './',
   plugins: [
     react(),
     tailwindcss(),
+    preloadPolices(),
     // PWA hors-ligne complète : après la première visite, tout le build (JS, CSS, polices
     // woff2, icônes) est précaché — le jeu se joue sans réseau via le fallback déterministe.
     // L'IA WebLLM reste online-only par design : son chunk (« webllm ») est EXCLU du precache

@@ -14,7 +14,7 @@
 // echeancesDuMois, calculerBFR, acteCourant, ratioDetteNetteEbitda…) — l'UI n'invente ni ne
 // recalcule rien (R1/R2).
 
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import type { ContexteNegociation, IssueNegociation } from '../../ai/negociation'
 import { ARCHETYPES } from '../../data/archetypes'
 import type { CodexId } from '../../data/codex'
@@ -42,7 +42,6 @@ import { CreationHolding } from './CreationHolding'
 import { DialogueNAO } from './DialogueNAO'
 import { Echeancier } from './Echeancier'
 import { GardeFouCloture } from './GardeFouCloture'
-import { GraphiqueTreso } from './GraphiqueTreso'
 import { HoldingFiliales } from './HoldingFiliales'
 import { ImplantationEtrangere } from './ImplantationEtrangere'
 import { Organigramme, LIBELLES_POSTES } from './Organigramme'
@@ -60,6 +59,13 @@ import { SalleNegociation } from './SalleNegociation'
 import { FORMAT_EURO, pourcentage } from './formats'
 import { Carte } from '../composants/Carte'
 import { JaugeIA } from '../composants/JaugeIA'
+
+// Import différé : le relevé embarque recharts/d3 (chunk « graphiques », ~105 kB gzip) —
+// le sortir du chemin critique accélère la première peinture de tous les écrans. Le gabarit
+// d'attente réserve le cadre (même Carte), le chunk est précaché par la PWA dès la 1re visite.
+const GraphiqueTreso = lazy(() =>
+  import('./GraphiqueTreso').then((m) => ({ default: m.GraphiqueTreso })),
+)
 
 const NB_MOIS_PROJECTION = 3
 /** Défauts d'affichage du formulaire d'embauche si l'archétype est introuvable (design UI). */
@@ -532,7 +538,15 @@ export function Cockpit() {
               />
               <RapportDuMois rapport={dernierRapport} />
               <Echeancier echeances={echeances} bfr={bfr} />
-              <GraphiqueTreso historique={etat.historique} />
+              <Suspense
+                fallback={
+                  <Carte numero="CADRE 4" libelle="Relevé de trésorerie — 12 derniers mois" repliable>
+                    <p className="text-sm opacity-75">Le relevé sort de l'imprimante…</p>
+                  </Carte>
+                }
+              >
+                <GraphiqueTreso historique={etat.historique} />
+              </Suspense>
             </>
           ) : ongletActif === 'DIRECTION' ? (
             <>
