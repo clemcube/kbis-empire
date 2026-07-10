@@ -908,6 +908,27 @@ Approximations et conventions moteur (R8) :
 - **enFallback** : false quand rules est le provider CHOISI (aucune alternative dispo — mode
   assumé) ; true seulement quand un provider actif a échoué (invalide ×2, timeout, réseau) et
   que rules a pris le relais sur cette réponse.
+## Codex « Permis d'entreprendre » (P8 amorcé — src/data/codex.ts)
+
+- **Durées légales citées en toutes lettres** dans certains corps de fiches (90 jours avant la
+  première déclaration micro, 24 mois de CA nul avant radiation, DSN au 5 ou au 15, dates
+  d'acomptes IS, CA12 au deuxième jour ouvré après le 1er mai, période contrôlable de trois
+  ans) : les paramètres correspondants n'existent pas encore dans `legalFR2026.ts` (ils sont
+  prévus par GUICHET-REEL.md §9.1). Toutes ces valeurs sont vérifiées CERTAIN par le rapport
+  fiscal 2026 ; les fiches devront basculer sur des `{ref:...}` quand le lot Guichet réel
+  créera les champs. Les montants en € et les taux en % passent, eux, déjà TOUS par `{ref:...}`
+  (testé par regex dans `tests/data/codex.test.ts`).
+- **Trois racines de références** : `LEGAL_FR_2026`, `GROWTH_2026` et `INTL_2026` (seuil OSS)
+  — les trois fichiers de vérité légale, conformément à R1.
+- **Fiche `codex/seuils-sociaux`** : le délai de consolidation des seuils (loi Pacte) est
+  mentionné sans son chiffre (cinq ans), non porté par les fichiers de vérité à ce stade.
+- **Fiche `codex/lbo-covenants`** : levier, taux de dette senior et plafond de covenant sont
+  présentés dans le texte même comme des repères de MARCHÉ 2026 (données `GROWTH_2026.lbo`,
+  APPROX marché), jamais comme des règles légales.
+- **Sources** : URLs vérifiées en ligne le 2026-07-10 (codes HTTP 200) sauf legifrance.gouv.fr
+  et economie.gouv.fr qui refusent les clients non-navigateurs (403 anti-bot) — l'URL de la
+  section R613 du CSS provient du rapport fiscal sourcé, les autres sont des racines de codes
+  Légifrance stables (CGI, code de commerce) et la page DGCCRF canonique.
 
 ## Périmètre
 
