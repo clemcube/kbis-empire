@@ -38,8 +38,9 @@ export function anneeCivileCreation(etat: EtatPartie): number {
 }
 
 // APPROX : l'effectif courant tient lieu d'effectif du mois précédent (paie décalée d'un mois,
-// effectif supposé stable sur un mois).
-function chargesSocialesSalaries(salaries: readonly Salarie[]): number {
+// effectif supposé stable sur un mois). Exportée pour le Guichet réel (P5bis) : le pli DSN
+// est pré-rempli avec les charges ARRÊTÉES à la clôture du mois de paie.
+export function chargesSocialesSalaries(salaries: readonly Salarie[]): number {
   const effectif = salaries.length
   let total = 0
   for (const salarie of salaries) {
@@ -102,6 +103,13 @@ function salairesNets(salaries: readonly Salarie[]): number {
 export function echeancesDuMois(etat: EtatPartie): Echeance[] {
   const { entreprise, fondateur, compteurs, meta } = etat
   const echeances: Echeance[] = []
+  // GUICHET RÉEL (P5bis) : dès que l'état porte un guichet, les échéances DÉCLARATIVES
+  // (URSSAF micro, cotisations DSN des salariés, TVA, acomptes IS, CFE) ne sont PLUS poussées
+  // ici — elles naissent de la SIGNATURE des plis (turnResolver, chemin de code UNIQUE pour
+  // toutes les difficultés : en DECOUVERTE/mandat/DAF la signature est simplement automatique).
+  // Restent poussés : les flux non déclaratifs (loyer, prêts, salaires nets, pénalités…) et
+  // les cotisations personnelles du dirigeant (prélèvement, pas une déclaration — LIMITES.md).
+  const guichetActif = etat.guichet !== undefined
 
   // Jour 1 — loyer, charges fixes, assurance annuelle en janvier.
   echeances.push({
@@ -127,8 +135,10 @@ export function echeancesDuMois(etat: EtatPartie): Echeance[] {
 
   // Jour 5 — URSSAF : micro-social sur le CA encaissé du mois précédent, ou charges sociales
   // des salaires du mois précédent + cotisations du dirigeant au régime réel.
+  // Guichet actif : le micro-social et les cotisations DSN passent par les plis signés ;
+  // seules les cotisations personnelles du dirigeant restent prélevées automatiquement.
   if (entreprise.regimeImposition === 'IR_MICRO') {
-    if (entreprise.categorieMicro !== null) {
+    if (entreprise.categorieMicro !== null && !guichetActif) {
       const micro = calcMicroSocial({
         categorie: entreprise.categorieMicro,
         ca: compteurs.caEncaisseMoisPrecedent,
@@ -145,9 +155,12 @@ export function echeancesDuMois(etat: EtatPartie): Echeance[] {
   } else {
     echeances.push({
       jour: JOUR_URSSAF,
-      libelle: 'URSSAF — cotisations sur salaires du mois précédent',
+      libelle: guichetActif
+        ? 'URSSAF — cotisations personnelles du dirigeant'
+        : 'URSSAF — cotisations sur salaires du mois précédent',
       type: 'URSSAF',
-      montant: chargesSocialesSalaries(etat.salaries) + cotisationsFondateur(etat),
+      montant:
+        (guichetActif ? 0 : chargesSocialesSalaries(etat.salaries)) + cotisationsFondateur(etat),
     })
   }
 
@@ -164,7 +177,7 @@ export function echeancesDuMois(etat: EtatPartie): Echeance[] {
   }
 
   // Le 15 des mois 3/6/9/12 — acomptes IS (dates légales lues dans LEGAL_FR_2026 via acomptesIS).
-  if (entreprise.regimeImposition === 'IS') {
+  if (entreprise.regimeImposition === 'IS' && !guichetActif) {
     for (const acompte of acomptesIS(compteurs.isN1)) {
       const [moisStr, jourStr] = acompte.date.split('-')
       if (Number(moisStr) === meta.moisCalendaire) {
@@ -180,7 +193,7 @@ export function echeancesDuMois(etat: EtatPartie): Echeance[] {
 
   // Le 15/12 — CFE (date légale LEGAL_FR_2026.cfe.echeance).
   const [moisCFEStr, jourCFEStr] = LEGAL_FR_2026.cfe.echeance.split('-')
-  if (Number(moisCFEStr) === meta.moisCalendaire) {
+  if (Number(moisCFEStr) === meta.moisCalendaire && !guichetActif) {
     const cfe = calcCFE({
       annee: meta.annee,
       anneeCreation: anneeCivileCreation(etat),
@@ -192,14 +205,14 @@ export function echeancesDuMois(etat: EtatPartie): Echeance[] {
 
   // Jour 20 — TVA : CA3 mensuelle (réel normal) ou acomptes juillet/décembre (réel simplifié).
   const jourTVA = LEGAL_FR_2026.tva.reelNormal.jourEcheanceDefaut
-  if (entreprise.regimeTVA === 'REEL_NORMAL') {
+  if (entreprise.regimeTVA === 'REEL_NORMAL' && !guichetActif) {
     echeances.push({
       jour: jourTVA,
       libelle: 'TVA — CA3 du mois précédent',
       type: 'TVA',
       montant: Math.max(0, compteurs.tvaCollecteeMoisPrecedent - compteurs.tvaDeductibleMoisPrecedent),
     })
-  } else if (entreprise.regimeTVA === 'REEL_SIMPLIFIE') {
+  } else if (entreprise.regimeTVA === 'REEL_SIMPLIFIE' && !guichetActif) {
     for (const acompte of LEGAL_FR_2026.tva.reelSimplifie.acomptes) {
       if (acompte.mois === meta.moisCalendaire) {
         echeances.push({

@@ -173,6 +173,9 @@ export function politiqueHeuristique(etat: EtatPartie): DecisionsMensuelles {
     budgetMarketing,
     remunerationFondateur,
     relancerClients: true,
+    // Guichet réel (P5bis, §7.3.9 BLOQUANT) : le bot signe TOUTES ses déclarations au
+    // pré-rempli (hors plis pièges) — sinon toute simulation REALISTE+ meurt par radiation.
+    signerToutParapheur: true,
     ...(embaucheRequise && archetype !== undefined
       ? {
           embauches: [

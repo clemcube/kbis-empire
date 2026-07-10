@@ -18,6 +18,8 @@ export interface PanneauDecisionsProps {
   brutEmbaucheDefaut: number
   /** Numéro du mois de jeu qui s'ouvrira à la clôture (affiché sur le bouton). */
   moisSuivant: number
+  /** P5bis — plis du parapheur déclaratif encore non signés (badge sur le bouton FIN DU MOIS). */
+  declarationsEnAttente?: number
   onFinDuMois: (decisions: DecisionsMensuelles) => Promise<void> | void
 }
 
@@ -44,6 +46,7 @@ export function PanneauDecisions({
   posteEmbaucheDefaut,
   brutEmbaucheDefaut,
   moisSuivant,
+  declarationsEnAttente = 0,
   onFinDuMois,
 }: PanneauDecisionsProps) {
   const [prixTexte, setPrixTexte] = useState(String(prixVenteCourant))
@@ -279,6 +282,14 @@ export function PanneauDecisions({
         <span className="chiffres text-sm font-semibold normal-case tracking-normal">
           → Mois {moisSuivant}
         </span>
+        {declarationsEnAttente > 0 && (
+          <span
+            data-testid="badge-declarations-cloture"
+            className="libelle-cerfa mt-1 bg-surligneur px-2 py-0.5 text-xs font-bold normal-case tracking-normal text-encre"
+          >
+            {declarationsEnAttente} déclaration{declarationsEnAttente > 1 ? 's' : ''} en attente
+          </span>
+        )}
       </Bouton>
       <p className="text-center text-xs opacity-70">
         La clôture est définitive : l'administration ne rend jamais un mois entamé.

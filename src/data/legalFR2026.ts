@@ -4,6 +4,7 @@
 // Règle R8 : toute valeur calibrée/incertaine est marquée // APPROX et documentée dans LIMITES.md.
 
 export type MicroCategorie = 'VENTES' | 'SERVICES_BIC' | 'BNC_SSI' | 'BNC_CIPAV' | 'MEUBLE_TOURISME_NC'
+export type PeriodiciteDeclarationMicro = 'MENSUELLE' | 'TRIMESTRIELLE'
 export type ProfilConsulaire = 'COMMERCANT' | 'ARTISAN' | 'LIBERAL'
 export type CategorieFranchiseTVA = 'VENTES' | 'SERVICES'
 export type TauxTVA = 'NORMAL' | 'INTERMEDIAIRE' | 'REDUIT' | 'PARTICULIER'
@@ -64,11 +65,36 @@ export const LEGAL_FR_2026 = {
       } satisfies Record<MicroCategorie, number>,
       seuilRFRParPart: 28_800, // APPROX — RFR N-2 par part
     },
-    penaliteDeclarationManquantePctPMSS: 0.015, // 1,5 % du PMSS ≈ 60 €
+    penaliteDeclarationManquantePctPMSS: 0.015, // 1,5 % du PMSS ≈ 60 € (art. R613-9 CSS, par déclaration non souscrite)
     compteDedieSeuilCA: 10_000, // compte dédié si CA > 10 k€ deux années de suite
     compteDedieAnneesConsecutives: 2,
     // Sortie du régime micro après deux années civiles CONSÉCUTIVES de dépassement du plafond.
     sortieRegimeApresAnneesDepassement: 2,
+    // Déclaration de CA URSSAF (art. R613-7/R613-8 CSS) : au plus tard le DERNIER JOUR du mois
+    // suivant la période (mensuel), ou du mois suivant le trimestre civil (échéances fixes
+    // 31/01, 30/04, 31/07, 31/10). Convention de jeu 30 j/mois : « dernier jour » = jour 30.
+    declarationCA: {
+      jourLimiteMensuelle: 30,
+      jourLimiteTrimestrielle: 30,
+      premiereDeclarationJoursMin: 90, // délai minimal légal entre début d'activité et 1re échéance
+    },
+    // Radiation d'office du régime : 24 mois civils consécutifs de CA nul (soit 8 trimestres
+    // consécutifs en périodicité trimestrielle — même fenêtre, le moteur compte en mois).
+    sortieRegimeApresMoisCANulConsecutifs: 24,
+    // Taxation d'office (art. R613-10 CSS) — ARBITRAGE fiscal-fr : la VRAIE base légale est la
+    // fraction (1/12 mensuel, 1/4 trimestriel) des seuils MAJORÉS de franchise TVA de
+    // l'art. 293 B CGI — à lire dans tva.franchise[categorie].majore (référence, ZÉRO
+    // duplication) — et NON le « plafond micro proratisé » esquissé dans GUICHET-REEL.md §4.3
+    // (le rapport fiscal vérifié prime sur la spec).
+    taxationOffice: {
+      baseRef: 'FRANCHISE_TVA_MAJOREE',
+      fraction: { MENSUELLE: 1 / 12, TRIMESTRIELLE: 1 / 4 } satisfies Record<PeriodiciteDeclarationMicro, number>,
+      // Majoration de la base : +5 % (mensuel) / +15 % (trimestriel) PAR déclaration manquante
+      // de l'année civile — le CUMUL par manquement est une lecture probable de R613-10.
+      majorationParDeclarationManquante: { MENSUELLE: 0.05, TRIMESTRIELLE: 0.15 } satisfies Record<PeriodiciteDeclarationMicro, number>, // APPROX
+      notificationDelaiMois: 1, // notification dans le mois suivant la date limite
+      regularisationDelaiMois: 3, // APPROX — fenêtre de régularisation en déclarant le CA réel
+    },
   },
 
   // ————————————————————————————————— A2. TVA —————————————————————————————————
@@ -92,6 +118,14 @@ export const LEGAL_FR_2026 = {
         { mois: 7, part: 0.55 },
         { mois: 12, part: 0.40 },
       ],
+      dispenseAcomptesSeuilTVAN1: 1_000, // TVA N-1 < 1 000 € → dispense d'acomptes (tout au solde CA12)
+      moisDeclarationAnnuelle: 5, // CA12 en mai pour une clôture 31/12
+      ca12: {
+        clotureDecembre: '2E_JOUR_OUVRE_APRES_01_05',
+        jourLimite: 5, // 2e jour ouvré après le 1er mai = 5 mai en 2026 (millésime calendaire)
+        autresCloturesMois: 3, // clôture décalée : dans les 3 mois de la clôture
+      },
+      suppressionRegime: '2027-01-01', // art. 38 LF 2025 — le régime simplifié TVA disparaît au 01/01/2027
     },
     reelNormal: {
       seuilPeriodiciteTrimestrielle: 4_000, // TVA N-1 < 4 k€ → CA3 trimestrielle
@@ -120,6 +154,13 @@ export const LEGAL_FR_2026 = {
     },
     acomptes: { dates: ['03-15', '06-15', '09-15', '12-15'], dispenseSeuilISN1: 3_000 },
     solde: { moisApresCloture: 4, jour: 15 },
+    // Liasse fiscale n° 2065 : clôture 31/12 → 2e jour ouvré après le 1er mai + 15 jours
+    // calendaires de tolérance télédéclaration (⇒ 20 mai 2026 en EDI) ; autre clôture → 3 mois.
+    liasse: {
+      clotureDecembre: '2E_JOUR_OUVRE_APRES_01_05',
+      autresCloturesMois: 3,
+      toleranceTeledeclarationJours: 15,
+    },
   },
   ir: {
     // Barème 2026 (revenus 2025, indexation +0,9 %) — seuils ≈ APPROX
@@ -140,10 +181,11 @@ export const LEGAL_FR_2026 = {
   cfe: {
     exonereeAnneeCreation: true,
     reductionPremiereAnneeImposition: 0.5,
-    baseMinimaleMin: 240, // APPROX
-    baseMinimaleMax: 7_700, // APPROX
+    baseMinimaleMin: 250, // APPROX — plancher du barème base minimum 2026 (art. 1647 D, version 07/2026)
+    baseMinimaleMax: 7_769, // APPROX — plafond du barème (source secondaire divergente : 7 669)
     exonerationSeuilCA: 5_000,
     echeance: '12-15',
+    acompte: { echeance: '06-15', part: 0.5, seuilCFEN1: 3_000 }, // APPROX — acompte 50 % au 15/06 si CFE N-1 ≥ 3 000 € (probable)
   },
   cvae: { seuilCA: 500_000, taux2026: 0.0019, taux2027: 0.0009, anneeSuppression: 2028 },
   taxePetitsColis: { montantParArticle: 2, valeurMax: 150 }, // import < 150 € hors-UE (LF 2026)
@@ -233,6 +275,19 @@ export const LEGAL_FR_2026 = {
     cdd: { primePrecarite: 0.10 },
     interim: { coefMin: 1.8, coefMax: 2.2, coefDefaut: 2.0 }, // APPROX défaut
     ruptureConventionnelle: { contributionPatronaleSurIndemnite: 0.40 },
+    // DSN — déclaration sociale nominative (art. R133-14 CSS) : exigible le 5 du mois M+1
+    // (employeurs ≥ 50 salariés à paie non décalée), le 15 pour tous les autres.
+    dsn: {
+      jourEcheance: { grandsEmployeurs: 5, autres: 15 },
+      seuilEffectifGrandEmployeur: 50,
+      penaliteParSalariePctPMSS: 0.015, // défaut de production : 1,5 % PMSS / salarié / mois ou fraction
+      // Plafond légal 150 % PMSS par entreprise, CONDITIONNÉ (retard ≤ 5 jours, une fois par
+      // année civile) — appliqué sans condition à la maille mensuelle du jeu.
+      plafondPenaliteMensuelPctPMSS: 1.5, // APPROX
+      omissionSalariePctPMSS: 0.015, // omission d'un salarié : 1,5 % PMSS
+      inexactitudeRemunerationPctPMSS: 0.01, // inexactitude de rémunération : 1 % PMSS
+      droitALErreurRegularisationJours: 30, // APPROX — annulation si régularisation sous 30 j (lecture probable)
+    },
   },
 
   // ————————————————————————————————— A7. Chômage & aides créateur —————————————————————————————————
@@ -271,9 +326,10 @@ export const LEGAL_FR_2026 = {
 
   // ————————————————————————————————— A9. Contrôles & sanctions —————————————————————————————————
   controles: {
-    interetRetardMensuel: 0.002, // 0,20 %/mois
+    interetRetardMensuel: 0.002, // 0,20 %/mois (art. 1727 CGI)
     majorations: { retard: 0.10, manquementDelibere: 0.40, manoeuvresFrauduleuses: 0.80 },
-    majorationRetardDeclaratif: 0.10, // retard TVA/IS
+    majorationRetardDeclaratif: 0.10, // retard TVA/IS — art. 1728 1° (sans mise en demeure, ou dépôt sous 30 j de la MED)
+    majorationApresMiseEnDemeure30j: 0.40, // art. 1728 2° — dépôt > 30 j après mise en demeure (DISTINCT du 40 % « manquement délibéré » de l'art. 1729)
     scoreLegaliteInitial: 100,
     travailDissimule: { penal: true, interdictionDeGerer: true },
   },

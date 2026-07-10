@@ -6,7 +6,12 @@
 
 import { useState } from 'react'
 import { calculerScoreV1 } from '../../engine/sim/score'
-import type { CauseGameOver, EtatPartie } from '../../engine/sim/state'
+import type {
+  CauseGameOver,
+  EtatPartie,
+  ReleveObligation,
+  TypeDeclaration,
+} from '../../engine/sim/state'
 import { useGameStore } from '../../store/gameStore'
 import { Bouton } from '../composants/Bouton'
 import { Carte } from '../composants/Carte'
@@ -46,6 +51,99 @@ const CAUSES_DETAILLEES: Record<CauseGameOver, { motif: string; detail: string }
 function caFactureCumule(etat: EtatPartie): number {
   // Agrégat d'affichage : simple somme des CA mensuels déjà calculés par le moteur.
   return etat.historique.reduce((somme, rapport) => somme + rapport.caFacture, 0)
+}
+
+// ————— Relevé des obligations (Guichet réel §6) — le vrai bulletin, promis par PEDAGOGIE.md —————
+// Libellés d'affichage + ids codex « Permis d'entreprendre » RÉSERVÉS (P8) : tant que le codex
+// n'est pas livré, chaque ligne affiche « fiche à venir ». Ordre de présentation stable.
+const OBLIGATIONS_RELEVE: readonly {
+  type: Exclude<TypeDeclaration, 'PIEGE'>
+  libelle: string
+  codex: string
+}[] = [
+  { type: 'URSSAF_MICRO', libelle: 'Déclaration de CA — micro-entreprise', codex: 'codex/urssaf-micro' },
+  { type: 'CA3', libelle: 'CA3 — TVA au réel normal', codex: 'codex/ca3' },
+  { type: 'ACOMPTE_TVA_RSI', libelle: 'Acomptes de TVA — réel simplifié', codex: 'codex/ca12' },
+  { type: 'CA12', libelle: 'CA12 — régularisation annuelle de TVA', codex: 'codex/ca12' },
+  { type: 'ACOMPTE_IS', libelle: 'Acomptes d’IS — relevé n° 2571', codex: 'codex/is-acomptes-solde' },
+  { type: 'SOLDE_IS', libelle: 'Solde d’IS — 2065 + 2572', codex: 'codex/is-acomptes-solde' },
+  { type: 'CFE_1447C', libelle: 'Déclaration initiale de CFE — 1447-C', codex: 'codex/cfe' },
+  { type: 'AVIS_CFE', libelle: 'Avis de CFE (à payer, jamais à déclarer)', codex: 'codex/cfe' },
+  { type: 'DSN', libelle: 'DSN — déclaration sociale nominative', codex: 'codex/dsn' },
+]
+
+/** Verdict d'une ligne du relevé : REDRESSÉ prime sur EN RETARD, qui prime sur VALIDÉ. */
+function TamponVerdict({ releve }: { releve: ReleveObligation }) {
+  const verdict =
+    releve.taxeesOffice > 0 ? 'REDRESSÉ' : releve.tardives > 0 ? 'EN RETARD' : 'VALIDÉ'
+  const teinte = verdict === 'VALIDÉ' ? 'border-valide text-valide' : 'border-tampon text-tampon'
+  return (
+    <span
+      className={`inline-block rotate-[-3deg] whitespace-nowrap border-2 border-double px-1.5 py-0.5 font-display text-xs font-extrabold tracking-[0.12em] ${teinte}`}
+    >
+      {verdict}
+    </span>
+  )
+}
+
+function ReleveObligations({ etat }: { etat: EtatPartie }) {
+  const releve = etat.guichet?.releve
+  if (releve === undefined) return null
+  const lignes = OBLIGATIONS_RELEVE.flatMap((obligation) => {
+    const compteurs = releve[obligation.type]
+    return compteurs === undefined ? [] : [{ ...obligation, compteurs }]
+  })
+  return (
+    <Carte numero="CADRE 3" libelle="Relevé des obligations déclaratives">
+      {lignes.length === 0 ? (
+        <p className="text-sm opacity-75">
+          Aucune obligation n'est arrivée à échéance pendant la run — le guichet n'a rien à
+          vous reprocher, faute d'occasion.
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full border-2 border-trait bg-carte text-sm">
+            <caption className="sr-only">
+              Obligations déclaratives de la run : dues, à l'heure, tardives, taxées d'office
+            </caption>
+            <thead>
+              <tr className="border-b-2 border-trait text-left">
+                <th scope="col" className="libelle-cerfa p-2">Obligation</th>
+                <th scope="col" className="libelle-cerfa p-2 text-right">Dues</th>
+                <th scope="col" className="libelle-cerfa p-2 text-right">À l'heure</th>
+                <th scope="col" className="libelle-cerfa p-2 text-right">Tardives</th>
+                <th scope="col" className="libelle-cerfa p-2 text-right">Taxées d'office</th>
+                <th scope="col" className="libelle-cerfa p-2">Verdict</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lignes.map((ligne) => (
+                <tr key={ligne.type} className="border-b border-dashed border-trait last:border-b-0">
+                  <th scope="row" className="p-2 text-left font-semibold">
+                    {ligne.libelle}
+                    <span data-codex={ligne.codex} className="block text-xs font-normal opacity-70">
+                      Codex « Permis d'entreprendre » — fiche à venir
+                    </span>
+                  </th>
+                  <td className="chiffres p-2 text-right">{ligne.compteurs.dues}</td>
+                  <td className="chiffres p-2 text-right">{ligne.compteurs.aLHeure}</td>
+                  <td className="chiffres p-2 text-right">{ligne.compteurs.tardives}</td>
+                  <td className="chiffres p-2 text-right">{ligne.compteurs.taxeesOffice}</td>
+                  <td className="p-2">
+                    <TamponVerdict releve={ligne.compteurs} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="mt-2 text-xs leading-relaxed opacity-75">
+        Déclarer n'est pas payer : ce relevé note la SIGNATURE des formulaires, pas les
+        virements. Les deux se cumulent — comme en vrai.
+      </p>
+    </Carte>
+  )
 }
 
 export function FinDeRun() {
@@ -178,6 +276,8 @@ export function FinDeRun() {
           </div>
         </dl>
       </Carte>
+
+      <ReleveObligations etat={etat} />
 
       <div className="flex flex-col gap-3">
         <Bouton variante="primaire" onClick={() => allerA('CREATION')} className="w-full">

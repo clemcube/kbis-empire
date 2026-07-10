@@ -49,6 +49,9 @@ describe('SPRINT FINISSABLE — run complète via le store uniquement', () => {
         await useGameStore.getState().finDuMois({
           relancerClients: true,
           prixVente: prixConstant,
+          // Guichet réel (P5bis) : le joueur honnête signe son parapheur chaque mois — un
+          // clic par mois ([Tout signer], §5.1) ; l'ignorer mène à la radiation.
+          signerToutParapheur: true,
         })
         if (tour < DUREE_SPRINT_MOIS) {
           expect(useGameStore.getState().ecran).toBe('COCKPIT')
@@ -77,7 +80,11 @@ describe('SPRINT FINISSABLE — run complète via le store uniquement', () => {
       useGameStore.getState().nouvellePartie(CONFIG_SPRINT)
       const prixConstant = etatCourant().entreprise.prixVente
       for (let tour = 1; tour <= DUREE_SPRINT_MOIS; tour++) {
-        await useGameStore.getState().finDuMois({ relancerClients: true, prixVente: prixConstant })
+        await useGameStore.getState().finDuMois({
+          relancerClients: true,
+          prixVente: prixConstant,
+          signerToutParapheur: true,
+        })
       }
       return etatCourant()
     }

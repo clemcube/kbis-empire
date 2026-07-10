@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { creerPartie, type CreerPartieInput } from '../../../src/engine/sim/init'
 import { resoudreTour } from '../../../src/engine/sim/turnResolver'
+import { chargesSocialesSalaries } from '../../../src/engine/finance/cashflow'
 import { acteCourant, effectifTotal } from '../../../src/engine/sim/acte'
 import { calculParticipation } from '../../../src/engine/social/participation'
 import { ARCHETYPES } from '../../../src/data/archetypes'
@@ -142,17 +143,23 @@ describe('migration en pools ETP (R9)', () => {
     expect(rapport.alertes.some((a) => a.includes('acte III'))).toBe(true)
   })
 
-  it('la paie passe par les pools : salaires nets et charges URSSAF agrégés décaissés', () => {
-    const { etat, rapport } = resoudreTour(partieActe3(), {})
-    const nets = ligne(rapport.decaissements, 'Salaires nets (pools ETP)')
-    const charges = ligne(rapport.decaissements, 'URSSAF — charges sociales (pools ETP)')
+  it('la paie passe par les pools : salaires nets au tour même, charges URSSAF via le pli DSN signé au tour suivant (Guichet réel)', () => {
+    const tour1 = resoudreTour(partieActe3(), { signerToutParapheur: true })
+    const nets = ligne(tour1.rapport.decaissements, 'Salaires nets (pools ETP)')
     expect(nets).toBeDefined()
-    expect(charges).toBeDefined()
     // Nets = Σ etp × brut moyen × (1 − charges salariales) — le taux salarial est plat (A6).
     const netsAttendus =
-      massePools(etat.poolsETP) * (1 - LEGAL_FR_2026.salaries.chargesSalariales)
+      massePools(tour1.etat.poolsETP) * (1 - LEGAL_FR_2026.salaries.chargesSalariales)
     expectClose(nets!.montant, netsAttendus, 1)
-    expect(charges!.montant).toBeGreaterThan(0)
+    // P5bis — les charges sociales de la paie voyagent dans le pli DSN, exigible le mois
+    // suivant (la vraie mécanique) : présent à la clôture, décaissé au tour 2 une fois signé.
+    const pliDSN = tour1.etat.guichet!.declarations.find((d) => d.type === 'DSN')
+    expect(pliDSN).toBeDefined()
+    expect(pliDSN!.montantPreRempli).toBeGreaterThan(0)
+    const tour2 = resoudreTour(tour1.etat, { signerToutParapheur: true })
+    const charges = ligne(tour2.rapport.decaissements, 'URSSAF — cotisations DSN')
+    expect(charges).toBeDefined()
+    expectClose(charges!.montant, pliDSN!.montantPreRempli, 1e-6)
   })
 })
 
@@ -213,25 +220,33 @@ describe('propriétés — acte III', () => {
 // ————————————————————————————————— Seuils sociaux —————————————————————————————————
 
 describe('seuils sociaux dans l’échéancier', () => {
-  it('contribution formation à taux plein (1 %) décaissée dès 11 salariés', () => {
+  it('contribution formation à taux plein (1 %) portée par le pli DSN dès 11 salariés (Guichet réel)', () => {
     const etat = { ...partieBase(), salaries: salaries50().slice(0, 11) }
-    const { rapport } = resoudreTour(etat, {})
-    const formation = ligne(rapport.decaissements, 'Contribution à la formation professionnelle')
-    expect(formation).toBeDefined()
-    expect(formation!.libelle).toContain('taux plein')
-    const masse = etat.salaries.reduce((somme, s) => somme + s.brutMensuel, 0)
-    expectClose(formation!.montant, GROWTH_2026.seuils.s11.contributionFormation * masse, 1e-6)
-  })
-
-  it('sous 11 salariés (acte 2) : contribution formation au taux avant seuil', () => {
-    const etat = { ...partieBase(), salaries: salaries50().slice(0, 10) }
-    const { rapport } = resoudreTour(etat, {})
-    const formation = ligne(rapport.decaissements, 'Contribution à la formation professionnelle')
-    expect(formation).toBeDefined()
-    expect(formation!.libelle).toContain('avant seuil')
+    const tour1 = resoudreTour(etat, { signerToutParapheur: true })
+    // P5bis — la contribution formation se déclare via la DSN : elle rejoint le pli, exigible
+    // le mois suivant la paie, en sus des charges sociales des salariés.
+    const pliDSN = tour1.etat.guichet!.declarations.find((d) => d.type === 'DSN')
+    expect(pliDSN).toBeDefined()
     const masse = etat.salaries.reduce((somme, s) => somme + s.brutMensuel, 0)
     expectClose(
-      formation!.montant,
+      pliDSN!.montantPreRempli - chargesSocialesSalaries(etat.salaries),
+      GROWTH_2026.seuils.s11.contributionFormation * masse,
+      1e-6,
+    )
+    const tour2 = resoudreTour(tour1.etat, { signerToutParapheur: true })
+    const dsn = ligne(tour2.rapport.decaissements, 'URSSAF — cotisations DSN')
+    expect(dsn).toBeDefined()
+    expectClose(dsn!.montant, pliDSN!.montantPreRempli, 1e-6)
+  })
+
+  it('sous 11 salariés (acte 2) : contribution formation au taux avant seuil dans le pli DSN', () => {
+    const etat = { ...partieBase(), salaries: salaries50().slice(0, 10) }
+    const tour1 = resoudreTour(etat, { signerToutParapheur: true })
+    const pliDSN = tour1.etat.guichet!.declarations.find((d) => d.type === 'DSN')
+    expect(pliDSN).toBeDefined()
+    const masse = etat.salaries.reduce((somme, s) => somme + s.brutMensuel, 0)
+    expectClose(
+      pliDSN!.montantPreRempli - chargesSocialesSalaries(etat.salaries),
       GROWTH_2026.seuils.s11.contributionFormationAvant * masse,
       1e-6,
     )
@@ -485,17 +500,25 @@ describe('délégation et énergie du dirigeant', () => {
     const migre = etatMigre()
     expect(migre.candidatsDirecteursDuMois).toBeDefined()
     expect(migre.candidatsDirecteursDuMois).toHaveLength(12) // 3 candidats × 4 postes vacants
-    const candidat = migre.candidatsDirecteursDuMois![0]!
+    // Un candidat hors poste FINANCE : un DAF en poste basculerait le guichet en auto-signature.
+    const candidat = migre.candidatsDirecteursDuMois!.find((c) => c.poste !== 'FINANCE')!
     const { etat, rapport } = resoudreTour(migre, {
       embaucheDirecteur: { poste: candidat.poste, candidatId: candidat.id },
+      signerToutParapheur: true,
     })
     expect(etat.directeurs).toHaveLength(1)
     expect(etat.directeurs![0]!.id).toBe(candidat.id)
     expect(etat.directeurs![0]!.moisEmbauche).toBe(migre.meta.mois)
     expect(etat.candidatsDirecteursDuMois).toHaveLength(9) // 3 postes restent vacants
-    // Charges dédiées dès le mois du recrutement.
+    // Salaires nets dès le mois du recrutement ; les charges du directeur rejoignent le pli
+    // DSN de la paie du mois, décaissé au tour suivant une fois signé (Guichet réel).
     expect(ligne(rapport.decaissements, 'Salaires nets — directeurs')).toBeDefined()
-    expect(ligne(rapport.decaissements, 'URSSAF — charges sociales des directeurs')).toBeDefined()
+    const pliDSNAvant = migre.guichet!.declarations.find((d) => d.type === 'DSN')
+    const pliDSNApres = etat.guichet!.declarations.find((d) => d.type === 'DSN')
+    expect(pliDSNApres).toBeDefined()
+    expect(pliDSNApres!.montantPreRempli).toBeGreaterThan(pliDSNAvant?.montantPreRempli ?? 0)
+    const tourSuivant = resoudreTour(etat, { signerToutParapheur: true })
+    expect(ligne(tourSuivant.rapport.decaissements, 'URSSAF — cotisations DSN')).toBeDefined()
   })
 
   it('DEPART_DIRECTEUR (événement) : le directeur du poste est retiré de l’organigramme', () => {

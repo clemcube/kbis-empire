@@ -72,6 +72,13 @@ describe('verifierCovenant', () => {
     expect(cashNet.ratio).toBe(0)
     expect(cashNet.respecte).toBe(true)
   })
+
+  it('dette nette ≤ 0 → ratio 0 même à EBITDA positif (convention alignée sur ratioDetteNetteEbitda)', () => {
+    const tresorerieNette = verifierCovenant({ detteNette: -500_000, ebitdaAnnuel: 300_000 })
+    expect(tresorerieNette.ratio).toBe(0)
+    expect(tresorerieNette.respecte).toBe(true)
+    expect(verifierCovenant({ detteNette: 0, ebitdaAnnuel: 300_000 }).ratio).toBe(0)
+  })
 })
 
 describe('brisDeCovenant', () => {

@@ -152,8 +152,10 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
   archétypes).
 - **Licenciement** : indemnités de licenciement / préavis non modélisés en P2.
 - **Octroi de prêt** : CA annualisé estimé par la banque = dernier mois encaissé × 12.
-- **Solde d'IS** : l'IS de l'exercice clos est provisionné dans `isN1` et décaissé via les
-  quatre acomptes de l'année suivante — pas de ligne « solde IS » distincte en P2.
+- ~~**Solde d'IS** : l'IS de l'exercice clos est provisionné dans `isN1` et décaissé via les
+  quatre acomptes de l'année suivante — pas de ligne « solde IS » distincte en P2.~~ **Levée
+  en P5bis (Guichet réel)** : le solde 2065/2572 est un vrai flux (pli d'avril = IS de
+  l'exercice clos − acomptes échus, excédent remboursé) ; `isN1` reste l'assiette des acomptes.
 - **TVA déductible** : estimée sur les coûts variables au taux normal (nulle en franchise).
 - **Résultat fiscal approché** : CA facturé − coûts variables − marketing − charges
   d'exploitation DUES (même impayées) − intérêts d'emprunt ; les flux exceptionnels
@@ -395,6 +397,10 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
   `eligibleMereFille` la modélise comme une ancienneté de détention ACQUISE (≥ 24 mois révolus).
 - **Mère-fille — taux sur la QPFC** : la quote-part de 5 % est toujours imposée au taux normal
   de l'IS (aligné golden T14), même si la mère est éligible au taux réduit PME sur cette fraction.
+  Cette convention ne vaut que pour le MODULE (`dividendeMereFille.isDu`) et le golden T14 : en
+  boucle de jeu (turnResolver), la QPFC rejoint le résultat imposable de la mère et suit le
+  barème IS de celle-ci — elle peut donc être effectivement taxée à 15 % dans la tranche PME
+  (comportement plus proche du droit, la simple réintégration).
 - **Intégration fiscale — éligibilité** : seuil de détention (95 %) seul — détention
   directe/indirecte, exercices coïncidents et accord de la filiale non modélisés.
 - **Résultat d'ensemble** : somme algébrique pure des résultats fiscaux — les retraitements de
@@ -428,8 +434,9 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
   d'intérêt n'est PAS clampé aux bornes de marché `GROWTH_2026.lbo.tauxDetteSenior`
   (seul le levier l'est, aux bornes `levierEbitda`) : le taux négocié est fourni par
   l'appelant. Pas de tranche mezzanine ni de cash sweep — dette senior unique.
-- **Covenant** : EBITDA nul ou négatif → ratio +∞ si la dette nette est positive (bris
-  certain), 0 sinon — convention de DESIGN, les contrats réels traitent ce cas par des
+- **Covenant** : cas dégénérés de DESIGN, harmonisés avec `ratioDetteNetteEbitda`
+  (consolidation.ts) — dette nette ≤ 0 (trésorerie nette de dette) → ratio 0 ; EBITDA ≤ 0 avec
+  dette nette positive → +∞ (bris certain) ; les contrats réels traitent ces cas par des
   clauses ad hoc. Coût du waiver 0,5-1 % de la dette restante, croissant linéairement avec
   le dépassement relatif du seuil (plein à +50 %) — pur DESIGN, pas une grille de place.
 - **Multiples sectoriels** (`valuation.ts`) : table de DESIGN 4-8× par archétype (SaaS 8×,
@@ -534,14 +541,26 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
   (`ebitdaAnnuelApproche`) + EBITDA MOYEN annualisé des filiales (pas les tirages du mois) ;
   les management fees n'y sont pas ajoutés (ils s'élimineraient en consolidation). Sert au
   covenant, au pipeline M&A et au jugement des procédures — jamais au fiscal (`// APPROX`).
+  L'annualisation du CA de l'exercice en cours divise par les mois EFFECTIVEMENT couverts par
+  le cumul selon la phase du tour (`moisCouvertsCaAnnee` : M − 1 en phase décisions, M à la
+  clôture — covenant, pipeline et jugement du RJ sont calés à la clôture, la valorisation de
+  la holding et la reprise à la barre en décisions).
 - **Covenant LBO** : dette nette = prêts de la mère + dette senior LBO + dettes financières
   des filiales − (trésorerie mère + trésoreries filiales) ; testé à CHAQUE clôture tant que la
   dette senior court (le flag `covenantTestForce` ne fait qu'ajouter un retour narratif quand
   le ratio est dans les clous, et il est consommé même sans LBO — no-op). Le ratio n'est
   JAMAIS persisté (Infinity non sérialisable) : seuls `brisConsecutifs`/`waiversUtilises`
   vivent dans l'état. Le waiver est décaissé comptant HORS échéancier (il peut creuser le
-  découvert) ; perte de contrôle au 2e bris consécutif sans waiver
+  découvert) — et comme l'ordre de clôture teste la cessation des paiements AVANT de décaisser
+  le waiver, un découvert creusé par le waiver n'est constaté qu'à la clôture SUIVANTE (décalage
+  d'un tour assumé) ; perte de contrôle au 2e bris consécutif sans waiver
   (`BRIS_CONSECUTIFS_PERTE_CONTROLE`, design).
+- **Dette senior LBO plafonnée au closing (design anti-exploit)** : la dette TIRÉE au montage
+  vaut min(EBITDA cible × levier, `cashUpfront` du closing) — un levier supérieur au multiple
+  effectivement payé ne crée jamais de cash gratuit, et l'earn-out (différé de prix) n'est pas
+  préfinancé ; la mensualité est proratisée (l'annuité constante de `structurerLBO` est
+  linéaire au principal — le module et le golden T17 sont intouchés, seul le tirage du
+  turnResolver est clampé).
 - **Pipeline M&A spontané** : proba mensuelle 1/6, plafond 3 dossiers vivants, pas de
   péremption des cibles (elles restent à l'étude jusqu'à l'offre) — design. EBITDA de la
   cible = fraction seedée [0,2 ; 0,8] de l'EBITDA annuel approché du joueur, plancher 200 k€ ;
@@ -595,6 +614,14 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
   se désactive à la bascule suivante avec alerte — le dernier exercice couvert garde le régime.
   Le déficit d'ensemble résiduel n'est PAS reporté en avant (comme le résultat mère négatif
   en P2 : IS nul, pas de carry-forward).
+- **Dividendes intragroupes — premier exercice d'appartenance (art. 223 B)** : la QPFC de 1 %
+  est réservée aux distributions d'une filiale membre du groupe intégré « depuis plus d'un
+  exercice » — proxy du jeu (exercices = années civiles) : année d'entrée = max(année civile
+  de l'acquisition, année de l'option), strictement antérieure à l'exercice courant. Le
+  premier exercice retombe sur le régime mère-fille — dont la durée de détention est modélisée
+  comme ACQUISE (≥ 24 mois, voir section groupe) : les dividendes d'une filiale fraîchement
+  acquise sont donc imposés en intégralité, plus sévère que le droit (l'engagement de
+  conservation n'est pas modélisé).
 - **Procédures collectives (acte IV)** : seule la voie « cessation → redressement judiciaire »
   est jouable (`ouvrirProcedure`) — mandat ad hoc, conciliation et sauvegarde restent hors
   périmètre (proposés par `optionsDisponibles` mais sans décision câblée). L'ancienneté de la
@@ -611,6 +638,19 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
   `abandonCreancesPct` de chaque ligne, le solde redevient exigible. Dans les deux issues
   non fatales, la cessation est réinitialisée (elle se ré-enclenche au tour même si la
   situation reste insoutenable).
+- **Issue CESSION — abandon de créances non imposé** : la fraction du passif gelé abandonnée
+  par les créanciers n'est PAS réintégrée au résultat imposable de la mère, alors qu'en droit
+  une remise de dette est en principe un produit imposable chez le débiteur (avec régimes
+  particuliers en plan arrêté). Périmètre assumé : l'exercice de sortie de RJ est en pratique
+  lourdement déficitaire (et le jeu ne modélise pas le déficit reportable qui l'absorberait),
+  et l'encours gelé mêle principal fiscal/social et majorations au traitement hétérogène —
+  réintégration renvoyée au lot qui modélisera le report des déficits.
+- **Reprise à la barre — fenêtre consommable** : chaque tirage de l'événement
+  `reprise-a-la-barre` ouvre UNE fenêtre (`repriseALaBarreDisponible`), consommée par la
+  décision `reprendreALaBarre` — une seule reprise par jugement du tribunal ; le gating
+  historique sur `evenementsVus` (qui rendait la reprise répétable à l'infini après une seule
+  vue) est supprimé. Les sauvegardes P5 antérieures qui avaient vu l'événement sans reprendre
+  perdent l'opportunité en cours (l'événement n'est pas unique : un prochain tirage la rouvre).
 - **Test « ACTE IV JOUABLE »** (`tests/integration/acte4.test.ts`) : la trajectoire de
   référence (saas-b2b, seed 4242, 60 ETP puis holding) joue avec un matelas de trésorerie de
   TEST (30 M€), pose le flag `cibleMASignalee` via l'état (même convention que l'événement
@@ -634,6 +674,157 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
 - **Parapheur** : comme en acte III, les décisions d'acte IV (créer la holding, due diligence,
   offre/LBO, fees, dividende, waiver, dépôt de bilan) s'empilent en local et partent fusionnées
   à la clôture — rien n'est signé avant FIN DU MOIS (R2).
+
+## Guichet réel — données (P5bis — src/data/legalFR2026.ts)
+
+Paramètres légaux du lot GUICHET-REEL.md, sourcés par le rapport fiscal vérifié
+(Légifrance/URSSAF/BOFiP, 2026-07-10). Valeurs CERTAINES non listées ici ; ci-dessous les
+APPROX/PROBABLE et les conventions de périmètre.
+
+- **Taxation d'office micro — base légale (arbitrage)** : la base par déclaration manquante est
+  la fraction (1/12 mensuel, 1/4 trimestriel) des seuils MAJORÉS de franchise TVA de
+  l'art. 293 B CGI (`tva.franchise[categorie].majore`, référencés via
+  `micro.taxationOffice.baseRef` — zéro duplication), conformément à l'art. R613-10 CSS — et
+  NON le « plafond micro proratisé » esquissé dans GUICHET-REEL.md §4.3 (le rapport fiscal
+  prime, noté en commentaire du champ).
+- **Taxation d'office micro — majorations** (`micro.taxationOffice.majorationParDeclarationManquante`,
+  `// APPROX`) : +5 % (mensuel) / +15 % (trimestriel) de la base PAR déclaration manquante de
+  l'année civile — le CUMUL par manquement est une lecture PROBABLE de R613-10.
+- **Taxation d'office micro — régularisation** (`regularisationDelaiMois: 3`, `// APPROX`) :
+  fenêtre de ~3 mois pour déclarer le CA réel après notification — délai non chiffré au texte.
+- **Jours limites micro** (`micro.declarationCA.jourLimite*` = 30) : la règle légale est « le
+  dernier jour du mois suivant la période » (R613-7/R613-8 CSS) — encodée jour 30 par la
+  convention de jeu 30 j/mois (ce n'est pas une approximation de valeur, mais une convention
+  de calendrier).
+- **CA nul répété** (`micro.sortieRegimeApresMoisCANulConsecutifs: 24`) : la règle réelle
+  distingue 24 mois civils (mensuel) et 8 trimestres (trimestriel) consécutifs — même fenêtre
+  de 24 mois, le moteur compte en mois (pas de champ trimestriel dédié).
+- **Changement de périodicité micro** : la vraie règle (demande au plus tard le 31/10 de N,
+  date pivot PROBABLE, effet au 01/01 N+1) est simplifiée en décision disponible au tour de
+  décembre (GUICHET-REEL.md §2.1, périmètre arbitré) — aucun paramètre data dédié.
+- **CA12 — jour limite** (`tva.reelSimplifie.ca12.jourLimite: 5`) : « 2e jour ouvré après le
+  1er mai » résolu pour le calendrier 2026 (5 mai) — millésime calendaire, pas un jour fixe
+  légal. Liasse 2065 : même règle + 15 j de tolérance télédéclaration (⇒ 20 mai 2026 en EDI).
+- **Suppression du régime simplifié TVA** (`tva.reelSimplifie.suppressionRegime: '2027-01-01'`,
+  art. 38 LF 2025) : paramètre posé pour la timeline du jeu — non branché tant que l'année
+  légale reste figée à 2026 (voir Périmètre).
+- **CFE — base minimale corrigée** (`baseMinimaleMin: 250`, `baseMinimaleMax: 7_769`,
+  `// APPROX`) : plancher/plafond du barème base minimum 2026 (art. 1647 D, version 07/2026) ;
+  une source secondaire divergente donne 7 669 pour le plafond — statut PROBABLE. Le barème
+  intermédiaire par CA N-2 (597/1 194/2 509/4 183/5 974) n'est pas modélisé : la base communale
+  reste un paramètre seedé borné min-max (modèle P1 conservé).
+- **CFE — acompte** (`cfe.acompte`, `// APPROX`) : acompte de 50 % au 15/06 si CFE N-1
+  ≥ 3 000 € — PROBABLE (absent des annexes A, non recoupé sur texte primaire).
+- **DSN — plafond de pénalité** (`salaries.dsn.plafondPenaliteMensuelPctPMSS: 1.5`,
+  `// APPROX`) : le plafonnement légal à 150 % du PMSS par entreprise est CONDITIONNÉ
+  (retard ≤ 5 jours, une seule fois par année civile) — appliqué sans condition à la maille
+  mensuelle du jeu (un tour = un mois, un retard infra-mensuel n'existe pas).
+- **DSN — droit à l'erreur** (`droitALErreurRegularisationJours: 30`, `// APPROX`) :
+  annulation de la pénalité si régularisation sous 30 jours — lecture PROBABLE ; l'escalade
+  mensuelle du Guichet (relance M+1 régularisable) en tient lieu.
+- **DSN — jour d'échéance** (`salaries.dsn.jourEcheance` 5/15, seuil 50 salariés,
+  art. R133-14 CSS) : donnée exacte désormais disponible — le lot moteur Guichet (arbitrage
+  GUICHET-REEL.md §2.1-2.2 : « le jour 5 reste celui de la DSN ») conserve
+  `echeancesSociales.jourUrssaf` (= 5, `// APPROX`) comme jour du pli DSN pour toutes les
+  entreprises ; la distinction 5/15 selon l'effectif attend un lot ultérieur.
+- **Majoration après mise en demeure** (`controles.majorationApresMiseEnDemeure30j: 0.40`,
+  art. 1728 2° CGI) : distincte du 40 % « manquement délibéré » de l'art. 1729 déjà modélisé
+  (`controles.majorations.manquementDelibere`) — deux fondements, deux champs.
+
+## Guichet réel — moteur (P5bis — engine/sim/guichet.ts, turnResolver, cashflow)
+
+Hors périmètre arbitré (GUICHET-REEL.md §10) :
+
+- **CA3 trimestrielle au réel normal** (TVA N−1 < 4 000 €) : non modélisée — la CA3 du jeu est
+  toujours mensuelle.
+- **Modulation à la baisse des acomptes** d'IS et de TVA : les plis d'acompte sont
+  valider/ignorer (`sousDeclarable: false`).
+- **Cotisations TNS personnelles du dirigeant** : prélèvement automatique conservé (URSSAF
+  jour 5) — pas de pli. APPROX étendue : le dirigeant ASSIMILÉ SALARIÉ (SASU/SAS) reste aussi
+  prélevé automatiquement, alors qu'en réalité ses cotisations transitent par la DSN.
+- **Crédit de TVA reportable** : la CA3 est plancher à 0 (pas de crédit reporté) ; les
+  excédents CA12 / solde IS sont remboursés le mois du solde (simplification du sens de la
+  trésorerie, pas du montant).
+- **Obligations déclaratives des filiales** (actes IV-V) : réputées tenues localement (R9) —
+  seule l'entité tête passe par le parapheur.
+- **Déclaration de revenus personnelle (2042)** : hors jeu, comme avant.
+
+Approximations et conventions moteur (R8) :
+
+- **Taux du pli micro figés à la génération** : les cotisations pré-remplies sont calculées à
+  la clôture de la période déclarée (ACRE de la PÉRIODE respectée — mensuel et trimestriel
+  équivalents au centime) ; une correction du CA à la signature applique la proportionnalité
+  (calc micro linéaire). Le VFL suit l'état courant de l'entreprise.
+- **Acomptes « versés » = acomptes SIGNÉS (échus)** : les compteurs `acomptes*Verses*`
+  s'incrémentent à la signature (ou à la taxation d'office), pas au paiement effectif — un
+  acompte signé mais impayé vit dans la boule de neige des impayés et le solde annuel ne le
+  re-réclame pas (sinon la dette serait comptée deux fois).
+- **CA3/CA12/2065 néantes ou déficitaires** : le pli est généré même à 0 € (la liasse se
+  dépose toujours) ; taxé d'office, un dû nul n'émet rien (seule la légalité paie) et un
+  EXCÉDENT non réclamé est PERDU (l'administration n'établit pas de remboursement d'office).
+- **Taxation d'office micro (R613-10)** : base = seuil majoré 293 B × fraction de la
+  périodicité × mois couverts, majorée de 5 %/15 % par déclaration micro manquante de l'année
+  civile DÉJÀ actée au moment de la taxation (les manquements prononcés dans la même clôture
+  ne s'y comptent pas encore) ; cotisations au régime courant (ACRE/VFL compris).
+- **Intérêts de retard** : décomptés en mois de jeu entiers (mois courant − mois limite),
+  jamais en jours ; ils tombent à la régularisation ou à la taxation, pas en flux continu.
+- **Sortie du régime micro** (dépassement 2 ans ou 24 mois de CA nul) : le CA de la période
+  micro en cours non encore déclarée s'éteint avec le régime (iso-comportement P2 — pas de
+  déclaration de solde de sortie).
+- **Avis de CFE arrêté à la génération** (clôture de novembre) : l'exonération ≤ 5 000 € et
+  le montant sont figés sur le CA encaissé à fin novembre — décembre n'y entre pas.
+- **Résultat fiscal approché et plis ignorés** : les charges URSSAF/TVA déclaratives ne
+  rejoignent le résultat approché qu'à la signature (échéances émises) — ne pas déclarer
+  gonfle marginalement le résultat imposable du mois ; le principal taxé d'office le corrige
+  au mois de son émission.
+- **Migration douce (sauvegardes P2-P4)** : amortisseurs anti-double-imposition —
+  `acomptesISVersesN1` initialisé à `isN1` (l'ancienne mécanique payait l'IS N−1 via les
+  acomptes de l'année N ⇒ premier solde 2572 à 0 €) et `acomptesTVAVersesN1` à Σ parts
+  d'acomptes × TVA N−1 (95 % — l'ancien code ne décaissait jamais le solde de 5 %, la
+  première CA12 réclame le vrai reliquat) ; convergence exacte en 12 mois.
+- **Mandat EC** : honoraires re-barémés chaque mois au régime courant (micro < réel <
+  acte III) ; le raccourci de déblocage « Année blanche » (6 mois) attend le système
+  d'achievements (P8) — paramètre présent dans `guichetDesign.ts`, non branché.
+- **Hors parapheur** (poussés automatiquement comme avant) : contribution OETH (décembre),
+  forfait social sur la participation, pénalité d'index égalité, honoraires du CAC — obligations
+  annuelles à déclaratif non modélisé ; le parapheur reste à 2-4 lignes/mois (spec §2.3).
+- **`signerToutParapheur`** (décision moteur, complément au §7.2 de la spec) : politique
+  « tout signer au pré-rempli » des bots headless (avancerNMois, scripts/simulate) — elle ne
+  signe JAMAIS les plis pièges ; le bouton UI « Tout signer » de CAUCHEMAR doit passer les
+  ids explicites via `declarationsSignees` pour signer aussi les pièges (§1.3).
+- **Majoration post-mise en demeure** : assise sur `controles.majorationApresMiseEnDemeure30j`
+  (art. 1728 2°, champ dédié livré par le rapport fiscal) — la spec §4.3 citait
+  `majorations.manquementDelibere` (même taux, fondement 1729) ; le rapport fiscal prime.
+- **DSN élargie** : le pli DSN porte les charges sociales employeur ET les contributions
+  mensuelles assises sur la masse (formation, apprentissage — déclarées via la DSN en
+  réalité), arrêtées à la clôture du mois de paie (plus exactes que l'ancien « effectif
+  courant ») ; sa pénalité de manquement utilise l'effectif arrondi du tour du manquement.
+
+## UI Guichet réel (P5bis — src/ui/cockpit/ParapheurDeclaratif, GardeFouCloture, wizard, FinDeRun)
+
+- **Clamp d'affichage dupliqué** : la saisie de correction est clampée [0, préRempli] côté
+  UI (`clampPresentation`) AVANT le buffer — pure présentation du clamp moteur identique
+  (`appliquerSignaturesGuichet`), pour qu'aucun montant impossible ne s'affiche « signé ».
+- **Badge « N déclarations en attente »** (parapheur + bouton FIN DU MOIS) : il compte TOUS
+  les plis signables non signés, plis pièges CAUCHEMAR compris — les exclure trahirait le
+  piège par simple comptage des lignes. Le garde-fou REALISTE, lui, les exclut (l'ignorance
+  est la bonne réponse — et il n'y a pas de pièges hors CAUCHEMAR). Badge à 0 dès que
+  l'auto-signature est active (DECOUVERTE, mandat EC, DAF) : rien n'attend le joueur.
+- **Indices des plis pièges** : rendus dans un `<details>` replié « Vérifications d'usage
+  avant tout règlement » du détail du pli — toujours présents (spec §1.3) mais il faut
+  ouvrir et lire ; les étaler en clair sur la ligne annulerait la compétence anti-arnaque.
+  La ligne « En cas d'oubli » (conséquences moteur) est omise pour un piège : l'afficher
+  (« aucune conséquence ») serait la réponse donnée d'avance.
+- **Lecture seule étendue** : la spec §5.1 ne cite que DECOUVERTE ; l'UI passe aussi en
+  lecture seule sous mandat EC et DAF en poste (`sourceAutoSignature` ≠ null) — le moteur
+  y ignore les signatures manuelles, afficher des boutons inertes serait mensonger. La
+  résiliation du mandat reste accessible (section dédiée du cadre).
+- **Pas de retrait de signature** : comme les réponses aux événements, une signature du
+  buffer ne se retire pas — elle se remplace (re-signer ou [Corriger…] un autre montant)
+  jusqu'à la clôture. Le buffer est vidé à chaque tour par le store.
+- **Verdict du relevé FinDeRun** : tampon d'affichage (REDRESSÉ si ≥ 1 taxation d'office,
+  sinon EN RETARD si ≥ 1 tardive, sinon VALIDÉ) — hiérarchie de présentation, aucun score ;
+  ids codex réservés en `data-codex`, libellé « fiche à venir » jusqu'à P8.
 
 ## Périmètre
 

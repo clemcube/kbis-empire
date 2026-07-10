@@ -1,6 +1,6 @@
 # ÉTAT DU PROJET — KBIS : EMPIRE
 
-Dernière mise à jour : 2026-07-10 — P0 à P5 terminés, portes vertes (QA finale P5, acte IV jouable vérifié).
+Dernière mise à jour : 2026-07-10 — P0 à P5bis terminés, portes vertes (QA finale P5bis, Guichet réel vérifié de bout en bout via le store).
 
 ## Phases
 
@@ -560,6 +560,216 @@ Dernière mise à jour : 2026-07-10 — P0 à P5 terminés, portes vertes (QA fi
   `scripts/` (turnResolver compris).
 - **LIMITES.md** : périmètre du test « ACTE IV JOUABLE » (matelas de trésorerie de test,
   dette patchée) + section « UI acte IV (P5) » ajoutés.
+
+### P5 — revue fiscale acte IV : findings MINEUR/INFO (lead-dev) — 2026-07-10
+
+- **8 findings résiduels de la revue fiscale traités** (`turnResolver.ts`, `finance/lbo.ts`,
+  `events/eventEngine.ts`) — goldens T1-T18 intouchés, actes I-III inchangés (garde-fou vert) :
+  1. **Annualisation de l'EBITDA approché corrigée** (off-by-one) : `ebitdaAnnuelApproche` /
+     `ebitdaAnnuelConsolide` prennent les mois couverts en paramètre (`moisCouvertsCaAnnee` :
+     M − 1 en phase décisions, M à la clôture) — le covenant n'est plus systématiquement
+     laxiste en cours d'année (×2 en février), janvier n'est plus divisé par 12.
+  2. **QPFC 1 % refusée au premier exercice d'appartenance (art. 223 B)** : la branche
+     intégration exige désormais année d'entrée (max(acquisition, option), années civiles)
+     < exercice courant — repli sur le régime mère-fille (5 %, ou droit commun si détention
+     < 24 mois, APPROX documentée).
+  3. **EXPLOIT FERMÉ — dette senior LBO clampée au closing** : dette tirée =
+     min(EBITDA × levier, cashUpfront), mensualité proratisée — plus de cash gratuit en
+     surlevant une cible bon marché ; `structurerLBO` intouché (golden T17).
+  4. **EXPLOIT FERMÉ — reprise à la barre non répétable** : flag consommable
+     `repriseALaBarreDisponible` posé à chaque tirage de l'événement (gué sur le groupe),
+     consommé par la décision — le gating permanent sur `evenementsVus` est supprimé.
+  5. **`verifierCovenant` harmonisé** avec `ratioDetteNetteEbitda` : dette nette ≤ 0 → ratio 0
+     (plus de ratio négatif), conventions dégénérées identiques dans les deux modules.
+  6-8. **Documenté (R8, LIMITES.md)** : QPFC en boucle de jeu au barème de la mère (vs taux
+     normal du module/golden T14), abandon de créances de l'issue CESSION non réintégré au
+     résultat, découvert creusé par un waiver constaté à la clôture suivante.
+- **Tests : 936 verts (+8)** — QPFC 1 % vs 5 % réaligné (option antérieure) + premier exercice
+  à 5 %, clamp LBO (3 cas : clamp, earn-out non préfinancé, sans clamp — amortissement du mois
+  du closing vérifié à l'euro), reprise à la barre (décision inerte sans fenêtre malgré
+  `evenementsVus`, une reprise puis flag consommé), annualisation discriminante (seed 11,
+  bornes du pipeline à la clôture de février), covenant à trésorerie nette positive.
+  Typecheck, audit-legal verts.
+
+### P5bis — Guichet réel : données légales (fiscal-fr) — 2026-07-10
+
+- **`legalFR2026.ts`** (noms spec GUICHET-REEL.md §9.1, complétés par le rapport fiscal) :
+  `micro.declarationCA.{jourLimiteMensuelle, jourLimiteTrimestrielle, premiereDeclarationJoursMin}`
+  (R613-7/R613-8 CSS), `micro.sortieRegimeApresMoisCANulConsecutifs: 24`,
+  `micro.taxationOffice` (**arbitrage fiscal** : base = fraction des seuils MAJORÉS 293 B lus
+  dans `tva.franchise[..].majore` — remplace le « plafond micro proratisé » de la spec §4.3,
+  le rapport fiscal prime), `tva.reelSimplifie.{dispenseAcomptesSeuilTVAN1, moisDeclarationAnnuelle,
+  ca12, suppressionRegime}`, `is.liasse`, `cfe.acompte` (APPROX, non branché),
+  `salaries.dsn.*` (R133-14 CSS), `controles.majorationApresMiseEnDemeure30j` (art. 1728 2°,
+  distinct du 1729), export `type PeriodiciteDeclarationMicro`. Corrections :
+  `cfe.baseMinimaleMin` 240→250, `baseMinimaleMax` 7 700→7 769 (APPROX). `audit-legal.mjs` :
+  `7769` ajouté aux littéraux interdits. LIMITES.md : section « Guichet réel — données ».
+
+### P5bis — Guichet réel : moteur (lead-dev) — 2026-07-10
+
+- **La leçon n° 1 : DÉCLARER n'est pas PAYER** (docs/GUICHET-REEL.md §2-§4, §7.1-7.3, règle
+  R-P). Nouveau `src/engine/sim/guichet.ts` (pur, R5/R6, zéro RNG hors fork `guichet-pieges`
+  CAUCHEMAR) + nouvelle étape GUICHET du turnResolver (entre DÉCISIONS et ÉCHÉANCES, escalade
+  et génération à la clôture) : chaque obligation arrive en **pli déclaratif** pré-rempli par
+  le moteur (`DeclarationDue`, id stable, montants FIGÉS à la génération — ACRE de la période
+  respectée) ; la **signature seule arme l'échéance de paiement** (types existants, jour =
+  jour limite légal du pli) ; `cashflow.echeancesDuMois` ne pousse plus URSSAF micro/DSN/TVA/
+  acomptes IS/CFE dès que le guichet existe (chemin de génération UNIQUE — en DECOUVERTE,
+  mandat EC ou DAF en poste, seule la signature est automatique, avec note EC au rapport).
+- **Plis couverts** : URSSAF micro (mensuel/trimestriel au choix du wizard —
+  `CreerPartieInput.periodiciteUrssaf`, défaut MENSUELLE ; première déclaration à 90 j ; CA
+  nul « à déclarer quand même », 24 mois nuls déclarés → sortie du régime ; changement de
+  périodicité en décembre, effet au 1er janvier), CA3 (même néante), avis d'acompte TVA RSI
+  (dispense < 1 000 €), **CA12 (nouveau flux réel** : solde = TVA N−1 − acomptes échus,
+  excédent remboursé), relevés d'acompte IS 2571, **solde IS 2065/2572 (nouveau flux réel** —
+  l'APPROX « solde via acomptes N+1 » tombe, entrée LIMITES levée), avis de CFE (à PAYER,
+  jamais déclaratif : l'oubli est un simple impayé), 1447-C (année de création — oubli :
+  première CFE majorée), DSN (charges employeur + contributions % masse, arrêtées à la paie ;
+  pools + directeurs = UN pli en acte III).
+- **Escalade** (§4, montants R1) : clôture M → MANQUANTE (pénalité forfaitaire micro
+  R613-9 / pénalité DSN par salarié plafonnée PMSS, légalité −3, rien ne se décaisse) ;
+  M+1 → relance signable (dû + majoration retard déclaratif 1728 1° + intérêts courus) ;
+  M+2 → MISE EN DEMEURE puis **TAXATION D'OFFICE** (micro : base R613-10 = fraction des seuils
+  majorés 293 B, majorée 5 %/15 % par manquante de l'année ; TVA/IS/DSN : dû réel majoré
+  1728 2° + intérêts ; légalité −8, principal émis au tour suivant AU TYPE FISCAL D'ORIGINE —
+  il nourrit le compteur d'assignation, `TYPES_FISCAUX_ASSIGNATION` += SOLDE_IS). Récidive :
+  ≥ 3 manquantes/12 mois glissants → poids ctrl-urssaf/ctrl-fiscal ×3 (`tirerEvenements`
+  accepte `multPoidsParId`). Sous-déclaration (clamp moteur [0, préRempli], R2) → compteurs de
+  fraude EXISTANTS (micro : décalque CA_DISSIMULE ; CA3/CA12 : tvaEludee ; DSN :
+  cotisationsEludees ; solde IS : **nouveau `irregularites.isElude`**, assiette du
+  CONTROLE_FISCAL étendue) — aucun malus de légalité à la signature.
+- **Mandat EC** (§5.3) : débloqué à 12 mois sans manquement OU d'office dès l'acte III ;
+  auto-signature au montant exact, honoraires mensuels par régime (80/250/600 —
+  `src/data/guichetDesign.ts`, données de DESIGN avec les 3 modèles de plis pièges et leurs
+  indices), résilié après 2 mois d'honoraires impayés (« Nous tenons les comptes, pas la
+  charité »). **Plis pièges CAUCHEMAR** : proba 0,15/mois sur fork `guichet-pieges` (seul RNG
+  du guichet — DECOUVERTE/REALISTE n'en consomment aucun), signer = dépense perdue, ignorer =
+  sans conséquence (compteur anti-arnaque, hooks P8).
+- **État/décisions/rapport** (100 % optionnels, compat sauvegardes) : `EtatPartie.guichet`
+  (périodicité, plis vivants, compteurs d'acomptes gelés à la bascule, fenêtre de récidive,
+  relevé cumulatif pour la fin de run), décisions `declarationsSignees` /
+  `signerToutParapheur` (politique bot — ne signe jamais les pièges) /
+  `changerPeriodiciteUrssaf` / `mandatExpertComptable`, `rapport.guichet`
+  {signees, manquantes, taxeesOffice, noteEC} + carte « Le saviez-vous ? » dédiée à la
+  première taxation d'office. **`consequencesSiManquante`** (fonction pure) exposée pour le
+  garde-fou de clôture UI (R2). Migration douce des sauvegardes P2-P4 au premier tour (plis du
+  tour courant générés, amortisseurs anti-double-imposition, zéro manquement rétroactif).
+  Store : buffer `signaturesEnAttente` + `signerDeclaration` (même patron que les événements).
+- **Bots headless (§7.3.9, BLOQUANT)** : `avancerNMois` et `politiqueHeuristique`
+  (scripts/simulate) signent toutes les déclarations au pré-rempli par défaut.
+- **Tests : 969 verts (+33 `tests/engine/sim/guichet.test.ts`, 13 tests d'intégration/moteur
+  MIS À JOUR — jamais contournés)** : périodicités équivalentes ±1 € (taux figés à la
+  période), première déclaration 90 j, CA nul (0 € signable, pénalité si ignoré, radiation du
+  régime à 24), escalade aux montants exacts (micro : base R613-10 vérifiée au centime ; CA3
+  taxée : majoration 1728 2° + intérêts ×2), sous-déclarations → irrégularités + redressement
+  isElude, solde IS/CA12 exacts + excédents remboursés, avis CFE payé/ignoré (impayé, pas
+  manquement), 1447-C, déterminisme octet à octet, pièges CAUCHEMAR uniquement, propriété
+  fast-check réconciliation EXACTE 24 mois sous signatures partielles, compat P4, mandat
+  (déblocage/refus/résiliation), DAF. Goldens T1-T18 INTACTS. Typecheck, audit-legal verts.
+- **Deltas assumés des flux existants** (spec §7.6 : non-régression octet-près ≠ critère) :
+  URSSAF micro décaissée au jour limite légal de la déclaration (30) et non plus au 5 ;
+  charges sociales salariés/pools exigées le mois SUIVANT la paie (vraie DSN) — l'assignation
+  de l'EURL insolvable glisse d'un mois ; contributions formation/apprentissage fusionnées au
+  pli DSN ; acomptes RSI dispensés sous 1 000 € de TVA N−1.
+- **LIMITES.md** : section « Guichet réel — moteur (P5bis) » (périmètre §10 + conventions :
+  acomptes « versés » = signés, excédent taxé d'office perdu, dirigeant assimilé hors DSN,
+  DSN au jour 5, hors-parapheur OETH/forfait social/CAC, signerToutParapheur vs Tout signer
+  UI…) ; l'entrée « Solde d'IS via acomptes N+1 » est levée.
+- Reste au lot UI (da-ui) : ParapheurDeclaratif, garde-fou de clôture REALISTE (modale sur
+  `consequencesSiManquante`), volet périodicité du wizard, relevé des obligations en FinDeRun,
+  badge FIN DU MOIS — le moteur expose tout.
+
+### P5bis — Guichet réel : UI (da-ui) — 2026-07-10
+
+- **`ParapheurDeclaratif.tsx`** (nouveau, CADRE 1 BIS entre Bannette et Rapport, onglet
+  Guichet) : une ligne par pli (vrai nom du formulaire, période, date limite au jour, montant
+  pré-rempli — micro : « CA → prélèvements », excédents « remboursé à la signature »),
+  boutons **[Signer]** / **[Corriger…/Examiner…]** et **[Tout signer (N)]** en tête (le jeu
+  honnête = un clic/mois ; en CAUCHEMAR il signe AUSSI les pièges présents) ; [Corriger…]
+  ouvre le détail : décomposition en lecture seule, conséquences d'oubli du moteur
+  (`consequencesSiManquante`), champ montant clampé à l'AFFICHAGE [0, préRempli] (le moteur
+  re-clampe, R2) + mention art. 1729 — sous-déclarer est une action délibérée, jamais un
+  mislick. Tampons TRAITÉ (signé au buffer / lecture seule) et EN RETARD (manquante, mise en
+  demeure — encore signable). Lecture seule dès que `sourceAutoSignature` ≠ null (DECOUVERTE,
+  mandat EC, DAF) : « Sera télétransmise par votre expert-comptable au montant exact ». Plis
+  pièges rendus comme les vrais ; le détail montre l'expéditeur, le corps et les indices dans
+  un `<details>` « Vérifications d'usage » (toujours présents, à lire). Section **mandat EC**
+  (hors DECOUVERTE) : souscription si `mandatECDebloquable` (honoraires `honorairesECDuMois`
+  affichés), résiliation si actif, compteur de déblocage sinon — décision
+  `mandatExpertComptable` empilée au parapheur de direction (annulable).
+- **`GardeFouCloture.tsx`** (nouveau) : REALISTE uniquement — au clic FIN DU MOIS avec des
+  plis non signés (hors pièges), modale `role="dialog"` `aria-modal` listant chaque manquante
+  et ses conséquences CHIFFRÉES PAR `consequencesSiManquante` (l'UI n'assemble aucun montant,
+  R2) ; « Retourner au parapheur » (défaut, autoFocus, Échap) / « Clôturer quand même ».
+  DECOUVERTE : sans objet (auto-signature) ; CAUCHEMAR : aucune modale (le badge est la seule
+  alerte). Les décisions du panneau sont retenues puis rejouées à la confirmation.
+- **Cockpit/store branchés** : `signaturesEnAttente`/`signerDeclaration` (buffer existant du
+  store), helper de présentation `declarationsEnAttenteDeSignature` (vide dès que
+  l'auto-signature est active) partagé badge/garde-fou ; `PanneauDecisions` : badge
+  « N déclarations en attente » DANS le bouton FIN DU MOIS ; `Bannette` : prop `noteEC`
+  (rapport.guichet.noteEC) rendue en courrier informatif tamponné Traité, hors badge des plis
+  en souffrance et hors pool d'événements (R6).
+- **Wizard volet 4** (`Etape4Statut`, `brouillon.periodiciteUrssaf`, défaut MENSUELLE) : radio
+  MENSUELLE / TRIMESTRIELLE visible si le statut retenu est micro, avec les deux lignes
+  d'arbitrage de la spec (§2.1) et la mention « modifiable en décembre » ; transmise à
+  `nouvellePartie` uniquement pour un statut MICRO.
+- **`FinDeRun`** : section « Relevé des obligations déclaratives » (CADRE 3) — tableau par
+  type depuis `guichet.releve` (dues / à l'heure / tardives / taxées d'office), tampon VALIDÉ
+  / EN RETARD / REDRESSÉ (le pire prime), renvoi codex « Permis d'entreprendre » réservé
+  (`data-codex`, « fiche à venir » tant que P8 n'est pas livré).
+- **Tests : 985 verts (+16, `tests/ui/guichet.test.tsx`)** — Tout signer → buffer complet aux
+  pré-remplis + intégration réelle (vrai finDuMois : rapport.guichet.signees, buffer vidé),
+  correction clampée à l'affichage (999 999 → préRempli, −25 → 0) + art. 1729, conséquences
+  moteur au détail, garde-fou présent REALISTE (retour sans clôture / clôture assumée) —
+  absent CAUCHEMAR — sans objet DECOUVERTE, lecture seule DECOUVERTE, badge FIN DU MOIS
+  décrémenté à la signature, piège rendu avec indices + signé par Tout signer, note EC en
+  bannette hors compteur, relevé FinDeRun (3 tampons), radio périodicité micro seulement +
+  TRIMESTRIELLE transmise à nouvellePartie. Typecheck, audit-legal et build verts ; goldens
+  intouchés (aucun fichier moteur modifié).
+- **LIMITES.md** : section « UI Guichet réel (P5bis) » (clamp d'affichage dupliqué, badge
+  comptant les pièges, indices sous `<details>`, lecture seule étendue au mandat/DAF, retrait
+  de signature par re-signature uniquement).
+
+### P5bis — Guichet réel : QA finale — 2026-07-10
+
+- **Suite complète : 991 verts / 0 rouge** (75 fichiers) ; typecheck, audit-legal et build
+  verts (4 portes). Aucun bug moteur détecté sur les livraisons P5bis — zéro correctif
+  `src/engine` ; goldens T1-T18 intouchés.
+- **Critère de sortie R-P « GUICHET RÉEL » vérifié** : nouveau
+  `tests/integration/guichet.test.ts` (+6 tests), piloté UNIQUEMENT via
+  `useGameStore.getState()` (seed 20260710, food-truck, MICRO, REALISTE, EMPIRE) —
+  (a) 12 mois honnêtes ([Tout signer] chaque tour) : zéro sanction déclarative, cotisations
+  micro exactes (`calcMicroSocial`, ACRE année 1) décaissées au jour limite légal, relevé
+  100 % à l'heure (9 plis signés, 0 tardive, 0 taxation), légalité intacte à 100 ;
+  (b) même run, parapheur ignoré tours 4-6 : pénalité forfaitaire R613-9 exacte
+  (`penaliteDeclarationManquantePctPMSS × pass.mensuel` = 60,07 €) et légalité −3 à la
+  clôture M, relance signable M+1 (statut MANQUANTE), taxation d'office M+2 sur la base
+  R613-10 exacte (93 500 × 1/12 × 3 mois × 1,10 → 1 623,74 € de cotisations, type URSSAF —
+  compteur d'assignation nourri), légalité −17 au total, puis la spirale existante prend le
+  relais (principal décaissé par l'échéancier réel à M+3, majorations de retard déclaratif
+  des retardataires régularisés) — et le run se rattrape (pas de game over) ;
+  (c) DECOUVERTE : 12 mois sans aucune action → tout auto-signé, zéro pénalité possible,
+  note EC pédagogique présente chaque mois actif (« En cas d'oubli… ») ;
+  (d) déterminisme R6 : 2 runs même seed, signatures scriptées via le buffer
+  `signerDeclaration` (1 tour sur 3 oublié) → états octet à octet, buffer vidé à chaque
+  clôture ; (e) réconciliation tréso EXACTE et chaînée sur 18 mois sous signatures
+  partielles (escalade complète traversée, aucun décaissement fantôme) ; (f) compat :
+  sauvegarde sans champ `guichet` migrée au tour suivant — pli du tour courant généré et
+  signé au montant exact, ZÉRO pénalité rétroactive, réconciliation exacte.
+- **Point bloquant §7.3.9 vérifié** : `npx tsx scripts/simulate.ts` sur 5 parties REALISTE
+  24 mois, food-truck (statut MICRO) puis conseil-b2b (SASU) — survie 100 %, aucune mort
+  (a fortiori aucune radiation par déclarations non signées) : la politique
+  `signerToutParapheur` des bots headless fait son travail. Sorties de sonde non conservées.
+- **Couverture moteur : 97,22 % lignes / 100 % fonctions / 91,9 % branches**
+  (`src/engine/`, guichet.ts 95,66 %, turnResolver 94,5 %) — seuil ≥ 90 % tenu (mesure
+  @vitest/coverage-v8 à la volée, non ajouté aux deps).
+- **R6/hygiène re-vérifiés** : zéro `Math.random`/`Date.now` dans `src/engine` + `src/data`
+  (hors commentaires d'interdiction) ; fork `guichet-pieges` consommé en un point unique,
+  gardé par `difficulte === 'CAUCHEMAR'` ; zéro TODO/FIXME/placeholder de contenu dans
+  `src/` et `scripts/` ; audit-legal vert (aucun littéral légal hors `src/data/`).
+- **LIMITES.md constaté cohérent** (aucun ajout nécessaire) : les 3 sections Guichet réel
+  (données, moteur, UI) couvrent le hors-périmètre §10 de la spec et le seul `// APPROX`
+  du module (`guichet.ts` — CA de référence CFE arrêté à la génération) y est documenté.
 
 ## Prochaine étape : P6
 

@@ -6,7 +6,12 @@
 import type { StatutJuridique } from '../../engine/types'
 import type { StatutSimule, CompatibiliteARE } from '../../engine/legal/statusSimulator'
 import type { ModeRedactionStatuts, CoutImmatriculation } from '../../engine/legal/incorporation'
-import type { Difficulte, ModeRun, TypeConcurrent } from '../../engine/sim/state'
+import type {
+  Difficulte,
+  ModeRun,
+  PeriodiciteUrssaf,
+  TypeConcurrent,
+} from '../../engine/sim/state'
 import type { ArchetypeDef } from '../../data/archetypes'
 import { LEGAL_FR_2026 } from '../../data/legalFR2026'
 import { coutImmatriculation } from '../../engine/legal/incorporation'
@@ -106,6 +111,9 @@ export interface BrouillonCreation {
   partsFiscales: number
   acre: boolean
   statutSimule: StatutSimule | null
+  /** P5bis — périodicité de la déclaration de CA URSSAF (micro uniquement) : l'arbitrage
+   *  lissage de trésorerie / charge administrative se choisit au guichet, comme en vrai. */
+  periodiciteUrssaf: PeriodiciteUrssaf
   prixDepart: number
   budgetMarketing: number
   remunerationFondateur: number
@@ -130,6 +138,7 @@ export const BROUILLON_INITIAL: BrouillonCreation = {
   partsFiscales: 1,
   acre: true,
   statutSimule: null,
+  periodiciteUrssaf: 'MENSUELLE',
   prixDepart: 0,
   budgetMarketing: 0,
   remunerationFondateur: 0,

@@ -310,6 +310,49 @@ export function Etape4Statut({
         })()}
       </div>
 
+      {(brouillon.statutSimule === 'MICRO' || brouillon.statutSimule === 'MICRO_VL') && (
+        <Carte libelle="Périodicité de la déclaration de chiffre d’affaires (URSSAF)">
+          <fieldset>
+            <legend className="mb-2 text-sm leading-relaxed">
+              En micro-entreprise, le chiffre d’affaires se déclare sur
+              autoentrepreneur.urssaf.fr — même à zéro. Choisissez votre rythme :
+            </legend>
+            <div className="flex flex-col gap-2">
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="periodicite-urssaf"
+                  checked={brouillon.periodiciteUrssaf === 'MENSUELLE'}
+                  onChange={() => onModifier({ periodiciteUrssaf: 'MENSUELLE' })}
+                  className="mt-0.5 size-4 shrink-0 accent-marianne"
+                />
+                <span>
+                  <span className="font-semibold">Mensuelle</span> — douze petits prélèvements
+                  qui lissent la trésorerie ; le guichet vous écrit chaque mois.
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="periodicite-urssaf"
+                  checked={brouillon.periodiciteUrssaf === 'TRIMESTRIELLE'}
+                  onChange={() => onModifier({ periodiciteUrssaf: 'TRIMESTRIELLE' })}
+                  className="mt-0.5 size-4 shrink-0 accent-marianne"
+                />
+                <span>
+                  <span className="font-semibold">Trimestrielle</span> — quatre gros
+                  prélèvements à provisionner vous-même, mais trois fois moins de paperasse.
+                </span>
+              </label>
+            </div>
+            <p className="mt-2 text-xs opacity-75">
+              Modifiable une fois par an, en décembre, pour l’année suivante — comme au vrai
+              guichet.
+            </p>
+          </fieldset>
+        </Carte>
+      )}
+
       {brouillon.statutSimule === null && (
         <p className="text-sm font-semibold">
           Retenez un statut pour passer au volet suivant — le guichet n’immatricule pas les

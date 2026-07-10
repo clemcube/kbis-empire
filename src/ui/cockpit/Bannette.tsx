@@ -20,9 +20,13 @@ export interface BannetteProps {
   /** evenementId → index du choix déjà coché (buffer du store). */
   reponses: Record<string, number>
   onRepondre: (evenementId: string, indexChoix: number) => void
+  /** P5bis — note mensuelle de l'expert-comptable (rapport.guichet.noteEC) : pli informatif
+   *  rendu comme un courrier, SANS transiter par le pool d'événements (R6). Non bloquant :
+   *  il ne compte pas dans le badge des courriers en souffrance. */
+  noteEC?: string | null
 }
 
-export function Bannette({ attentes, reponses, onRepondre }: BannetteProps) {
+export function Bannette({ attentes, reponses, onRepondre, noteEC = null }: BannetteProps) {
   const plis = attentes
     .map((attente) => ({ attente, def: INDEX_EVENEMENTS.get(attente.evenementId) }))
     .filter((pli): pli is { attente: EvenementEnAttente; def: EvenementDef } => pli.def !== undefined)
@@ -46,10 +50,30 @@ export function Bannette({ attentes, reponses, onRepondre }: BannetteProps) {
         </span>
       </div>
 
+      {noteEC !== null && (
+        <div className="mb-4">
+          <Courrier
+            expediteur="Votre expert-comptable"
+            titre="Note du mois — déclarations télétransmises"
+            corps={noteEC}
+            enfants={
+              <p className="text-sm">
+                <span className="libelle-cerfa bg-valide px-2 py-0.5 font-semibold text-white">
+                  Traité
+                </span>{' '}
+                Pli informatif — aucune action requise, tout est déjà télétransmis.
+              </p>
+            }
+          />
+        </div>
+      )}
+
       {plis.length === 0 ? (
-        <p className="text-sm opacity-75">
-          Aucun pli ce mois-ci. Rassurez-vous : l'administration finit toujours par écrire.
-        </p>
+        noteEC === null ? (
+          <p className="text-sm opacity-75">
+            Aucun pli ce mois-ci. Rassurez-vous : l'administration finit toujours par écrire.
+          </p>
+        ) : null
       ) : (
         <ul className="flex flex-col gap-4">
           {plis.map(({ def }) => {

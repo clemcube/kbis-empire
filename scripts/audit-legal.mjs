@@ -9,8 +9,12 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const SRC = join(ROOT, 'src')
 const DATA_DIR = join(ROOT, 'src', 'data') + sep
 
-// Valeurs légales distinctives (annexes A). Les valeurs trop génériques (0.5, 0.25, 0.15, 0.2…)
-// sont volontairement absentes : trop de faux positifs — la revue de code les couvre.
+// Valeurs légales distinctives (annexes A + Guichet réel P5bis). Les valeurs trop génériques
+// (0.5, 0.25, 0.2, 0.15, 0.05, 0.015, 1.5, 250, 1 000, 90, 24, 30, 8…) sont volontairement
+// absentes : trop de faux positifs avérés (constantes DESIGN documentées — marketing 5 % du
+// cockpit, probabilités NAO 0.15…) — la revue de code les couvre. Les majorations 5 %/15 %
+// de la taxation d'office micro (R613-10 CSS) sont donc couvertes par la revue, mais les
+// SEUILS de sa base (293 B majorés : 93 500/41 250) sont bien interdits ci-dessous.
 const FORBIDDEN = [
   // seuils & plafonds (€)
   '203100', '83600', '93500', '85000', '41250', '37500', '42500', '48060', '4005',
@@ -19,6 +23,8 @@ const FORBIDDEN = [
   // taux distinctifs
   '0.123', '0.212', '0.256', '0.232', '0.062', '0.106', '0.128', '0.71', '0.34',
   '0.055', '0.021', '0.0068', '0.0044', '0.172', '0.4525', '0.1787', '0.0176', '0.032',
+  // Guichet réel (P5bis) : plafond de la base minimum CFE (art. 1647 D, version 07/2026)
+  '7769',
 ]
 
 function* walk(dir) {

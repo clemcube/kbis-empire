@@ -59,46 +59,63 @@ describe('resoudreTour — pureté et réconciliation', () => {
   })
 })
 
-describe('resoudreTour — échéancier fiscal', () => {
-  it('URSSAF micro le 5 : cotisations du CA encaissé du mois précédent (croisé avec calcMicroSocial)', () => {
-    const r1 = resoudreTour(partie(), {})
-    // Mois 1 : aucun CA encaissé le mois précédent ⇒ pas d'échéance URSSAF.
-    expect(ligne(r1.rapport.decaissements, 'URSSAF')).toBeUndefined()
-    const caEncaisseM1 = r1.etat.compteurs.caEncaisseMoisPrecedent
-    expect(caEncaisseM1).toBeGreaterThan(0)
-
-    const r2 = resoudreTour(r1.etat, {})
-    const urssaf = ligne(r2.rapport.decaissements, 'URSSAF')
+describe('resoudreTour — échéancier fiscal (Guichet réel, P5bis)', () => {
+  it('URSSAF micro : première déclaration à 90 jours (tour 4), CA cumulé des 3 premiers mois, décaissée au jour limite légal une fois signée (croisé avec calcMicroSocial)', () => {
+    // Tours 1-3 (délai légal des 90 jours) : AUCUNE échéance URSSAF micro, même en signant tout.
+    let e = partie()
+    let caCumule = 0
+    for (let tour = 1; tour <= 3; tour++) {
+      const r = resoudreTour(e, { signerToutParapheur: true })
+      expect(ligne(r.rapport.decaissements, 'URSSAF')).toBeUndefined()
+      caCumule += r.etat.compteurs.caEncaisseMoisPrecedent
+      e = r.etat
+    }
+    // À la clôture du tour 3, le pli « première déclaration » porte le CA cumulé exact.
+    const pli = e.guichet!.declarations.find((d) => d.type === 'URSSAF_MICRO')
+    expect(pli).toBeDefined()
+    expect(pli!.moisLimite).toBe(4)
+    expect(pli!.jourLimite).toBe(LEGAL_FR_2026.micro.declarationCA.jourLimiteMensuelle)
+    expectClose(pli!.montantPreRempli, caCumule, 1e-6)
+    // Tour 4 signé : les cotisations exactes se décaissent (ACRE active — taux de la période).
+    const r4 = resoudreTour(e, { signerToutParapheur: true })
+    const urssaf = ligne(r4.rapport.decaissements, 'URSSAF — micro-social')
     expect(urssaf).toBeDefined()
     const attendu = calcMicroSocial({
       categorie: 'VENTES',
-      ca: caEncaisseM1,
+      ca: caCumule,
       acre: true, // ACRE active (12 mois au départ)
       versementLiberatoire: false,
     }).totalPrelevements
     expectClose(urssaf!.montant, attendu, 1e-6)
+    expect(r4.rapport.guichet?.signees.some((s) => s.includes('première déclaration'))).toBe(true)
   })
 
-  it('acompte IS payé le 15 mars quand isN1 dépasse le seuil de dispense', () => {
-    const deuxMois = avancerNMois(partie({ archetypeId: 'saas-b2b', statut: 'SASU', apportInitial: 50_000 }), 2)
-    expect(deuxMois.etat.meta.moisCalendaire).toBe(3)
-    const enMars: EtatPartie = {
-      ...deuxMois.etat,
-      compteurs: { ...deuxMois.etat.compteurs, isN1: 8_000 },
+  it('acompte IS : pli généré à la clôture de février (isN1 au-dessus du seuil), décaissé le 15 mars une fois signé', () => {
+    const unMois = avancerNMois(partie({ archetypeId: 'saas-b2b', statut: 'SASU', apportInitial: 50_000 }), 1)
+    // isN1 posé AVANT la clôture de février : le pli d'acompte de mars est généré avec.
+    const enFevrier: EtatPartie = {
+      ...unMois.etat,
+      compteurs: { ...unMois.etat.compteurs, isN1: 8_000 },
     }
-    const { rapport } = resoudreTour(enMars, {})
+    const fevrier = resoudreTour(enFevrier, { signerToutParapheur: true })
+    expect(fevrier.etat.meta.moisCalendaire).toBe(3)
+    const pli = fevrier.etat.guichet!.declarations.find((d) => d.type === 'ACOMPTE_IS')
+    expect(pli).toBeDefined()
+    const { rapport } = resoudreTour(fevrier.etat, { signerToutParapheur: true })
     const acompte = ligne(rapport.decaissements, 'Acompte IS')
     expect(acompte).toBeDefined()
     expectClose(acompte!.montant, 8_000 / LEGAL_FR_2026.is.acomptes.dates.length, 1e-6)
   })
 
-  it("isN1 sous le seuil de dispense : pas d'acompte IS en mars", () => {
-    const deuxMois = avancerNMois(partie({ archetypeId: 'saas-b2b', statut: 'SASU', apportInitial: 50_000 }), 2)
-    const enMars: EtatPartie = {
-      ...deuxMois.etat,
-      compteurs: { ...deuxMois.etat.compteurs, isN1: LEGAL_FR_2026.is.acomptes.dispenseSeuilISN1 - 1 },
+  it("isN1 sous le seuil de dispense : aucun pli d'acompte IS pour mars", () => {
+    const unMois = avancerNMois(partie({ archetypeId: 'saas-b2b', statut: 'SASU', apportInitial: 50_000 }), 1)
+    const enFevrier: EtatPartie = {
+      ...unMois.etat,
+      compteurs: { ...unMois.etat.compteurs, isN1: LEGAL_FR_2026.is.acomptes.dispenseSeuilISN1 - 1 },
     }
-    const { rapport } = resoudreTour(enMars, {})
+    const fevrier = resoudreTour(enFevrier, { signerToutParapheur: true })
+    expect(fevrier.etat.guichet!.declarations.some((d) => d.type === 'ACOMPTE_IS')).toBe(false)
+    const { rapport } = resoudreTour(fevrier.etat, { signerToutParapheur: true })
     expect(ligne(rapport.decaissements, 'Acompte IS')).toBeUndefined()
   })
 
@@ -201,12 +218,15 @@ describe('resoudreTour — game over atteignable (impayés fiscaux, radiation)',
     }
   }
 
-  it("3 mois d'URSSAF impayée ⇒ assignation (cessation malgré une tréso au-dessus du découvert), puis LJ", () => {
+  it("3 mois de DSN signée mais impayée ⇒ assignation (cessation malgré une tréso au-dessus du découvert), puis LJ", () => {
+    // P5bis — la DSN de la paie de janvier s'exige en février (pli signé au tour suivant la
+    // paie) : le premier impayé URSSAF tombe au tour 2, l'assignation et la LJ glissent d'un
+    // mois par rapport à l'ancien flux automatique (réalisme du Guichet réel).
     let e = partieInsolvable()
     let moisAssignation: number | null = null
     let moisLJ: number | null = null
     for (let m = 1; m <= 10 && moisLJ === null; m++) {
-      const { etat, rapport } = resoudreTour(e, {})
+      const { etat, rapport } = resoudreTour(e, { signerToutParapheur: true })
       if (
         moisAssignation === null &&
         rapport.alertes.some((a) => a.includes('assigne en redressement judiciaire'))
@@ -220,8 +240,10 @@ describe('resoudreTour — game over atteignable (impayés fiscaux, radiation)',
       if (etat.gameOver === 'LIQUIDATION_JUDICIAIRE') moisLJ = m
       e = etat
     }
-    expect(moisAssignation).toBe(SIM_DESIGN.moisImpayesFiscauxAvantAssignation)
-    expect(moisLJ).toBe(SIM_DESIGN.moisImpayesFiscauxAvantAssignation + SIM_DESIGN.moisCessationAvantLJ)
+    expect(moisAssignation).toBe(SIM_DESIGN.moisImpayesFiscauxAvantAssignation + 1)
+    expect(moisLJ).toBe(
+      SIM_DESIGN.moisImpayesFiscauxAvantAssignation + 1 + SIM_DESIGN.moisCessationAvantLJ,
+    )
     expect(e.gameOver).toBe('LIQUIDATION_JUDICIAIRE')
   })
 
@@ -235,14 +257,15 @@ describe('resoudreTour — game over atteignable (impayés fiscaux, radiation)',
       },
     }
     // Tour 1 : aucune échéance fiscale impayée (micro sans CA antérieur) ⇒ remise à zéro.
-    const r1 = resoudreTour(presqueAssigne, {})
+    const r1 = resoudreTour(presqueAssigne, { signerToutParapheur: true })
     expect(r1.etat.compteurs.moisImpayesFiscauxConsecutifs).toBe(0)
     expect(r1.etat.cessation.active).toBe(false)
-    // Tour 2 : l'URSSAF micro est due ET payée (tréso saine) ⇒ le compteur reste à zéro.
-    const r2 = resoudreTour(r1.etat, {})
-    expect(r2.rapport.decaissements.some((l) => l.libelle.startsWith('URSSAF'))).toBe(true)
-    expect(r2.etat.compteurs.moisImpayesFiscauxConsecutifs).toBe(0)
-    expect(r2.etat.gameOver).toBeNull()
+    // Tours 2-4 : la première déclaration micro (90 jours) est signée au tour 4, l'URSSAF
+    // due ET payée (tréso saine) ⇒ le compteur reste à zéro.
+    const r4 = avancerNMois(r1.etat, 3)
+    expect(r4.rapport.decaissements.some((l) => l.libelle.startsWith('URSSAF'))).toBe(true)
+    expect(r4.etat.compteurs.moisImpayesFiscauxConsecutifs).toBe(0)
+    expect(r4.etat.gameOver).toBeNull()
   })
 
   it('une PENALITE reportée se recompose : majoration de retard ré-appliquée à chaque report', () => {

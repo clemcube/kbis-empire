@@ -1,5 +1,35 @@
 # CHANGELOG — KBIS : EMPIRE
 
+## [0.6.0] — 2026-07-10 — P5bis : « Guichet réel » (DÉCLARER n'est pas PAYER)
+
+- **Parapheur déclaratif** (règle R-P, docs/GUICHET-REEL.md) : chaque obligation arrive en
+  pli pré-rempli par le moteur avec son vrai nom de formulaire et sa vraie date limite 2026 —
+  déclaration URSSAF micro (mensuelle/trimestrielle au choix du wizard, première à 90 jours,
+  CA nul « à déclarer quand même », 24 mois nuls = sortie du régime), CA3, avis d'acompte de
+  TVA (RSI, dispense < 1 000 €), CA12 (nouveau flux réel, excédent remboursé), relevés
+  d'acompte IS 2571, solde IS 2065/2572 (nouveau flux réel — l'APPROX « solde via acomptes
+  N+1 » tombe), avis de CFE (à payer, jamais déclaratif), 1447-C, DSN.
+- **La signature seule arme le paiement** : sans signature, rien ne se décaisse — la dette
+  naît plus grosse, plus tard. Escalade légale : MANQUANTE (pénalité forfaitaire R613-9 /
+  DSN par salarié plafonnée PMSS, légalité −3) → relance signable → mise en demeure →
+  TAXATION D'OFFICE (micro : base R613-10 = fraction des seuils majorés 293 B, majorée par
+  manquante ; TVA/IS/DSN : dû réel majoré art. 1728 2° + intérêts ; légalité −8), principal
+  au type fiscal d'origine (compteur d'assignation nourri). Récidive ≥ 3 manquantes/12 mois
+  → poids des contrôles ×3. Sous-déclarer alimente les compteurs de fraude existants
+  (dont nouveau `isElude`), sans malus à la signature — c'est le contrôle qui coûte.
+- **Auto-signature = un choix, jamais un défaut silencieux** : expert-comptable virtuel en
+  DECOUVERTE (note pédagogique mensuelle), mandat EC payant et mérité (12 mois sans
+  manquement ou acte III, résilié après 2 mois d'honoraires impayés), DAF en poste.
+- **CAUCHEMAR** : plis pièges calqués sur les vraies arnaques aux créateurs (fork RNG dédié
+  `guichet-pieges`, indices toujours présents) — signer coûte, ignorer est la bonne réponse ;
+  pas de garde-fou de clôture. REALISTE : modale garde-fou aux conséquences chiffrées par le
+  moteur. UI : cadre Parapheur (Signer/Corriger…/Tout signer), badge sur FIN DU MOIS,
+  relevé des obligations en fin de run (le vrai bulletin), volet périodicité au wizard.
+- **991 tests verts** (goldens T1-T18 intacts), critère R-P prouvé de bout en bout via le
+  store (honnête 12 mois / escalade complète / DECOUVERTE / déterminisme / réconciliation
+  exacte / migration douce des sauvegardes), bots headless signant leur parapheur
+  (simulate REALISTE : zéro radiation), couverture moteur 97,22 %.
+
 ## [0.5.0] — 2026-07-10 — P5 : acte IV « Le Groupe » (holding, M&A, LBO)
 
 - **Régimes fiscaux de groupe** : mère-fille (QPFC 5 % — golden T14), intégration fiscale

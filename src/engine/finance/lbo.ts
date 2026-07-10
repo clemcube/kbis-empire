@@ -59,8 +59,9 @@ export function structurerLBO(input: {
 /**
  * Covenant bancaire dette nette / EBITDA, vérifié à chaque clôture. Le seuil vient de
  * GROWTH_2026.lbo.covenantDetteNetteSurEbitdaMax ; respecté tant que ratio ≤ seuil.
- * DESIGN — EBITDA nul ou négatif : ratio +∞ si la dette nette est positive (bris certain),
- * 0 sinon (trésorerie nette de dette, rien à couvrir).
+ * DESIGN — cas dégénérés, mêmes conventions que `ratioDetteNetteEbitda` (consolidation.ts) :
+ * dette nette ≤ 0 (trésorerie nette de dette) → ratio 0, rien à couvrir ; EBITDA ≤ 0 avec
+ * dette nette positive → +∞ (bris certain).
  */
 export function verifierCovenant(input: { detteNette: number; ebitdaAnnuel: number }): {
   ratio: number
@@ -69,11 +70,11 @@ export function verifierCovenant(input: { detteNette: number; ebitdaAnnuel: numb
 } {
   const seuil = GROWTH_2026.lbo.covenantDetteNetteSurEbitdaMax
   const ratio =
-    input.ebitdaAnnuel > 0
-      ? input.detteNette / input.ebitdaAnnuel
-      : input.detteNette > 0
-        ? Number.POSITIVE_INFINITY
-        : 0
+    input.detteNette <= 0
+      ? 0
+      : input.ebitdaAnnuel > 0
+        ? input.detteNette / input.ebitdaAnnuel
+        : Number.POSITIVE_INFINITY
   return { ratio, respecte: ratio <= seuil, seuil }
 }
 

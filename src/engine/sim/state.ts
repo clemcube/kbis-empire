@@ -182,6 +182,119 @@ export interface Irregularites {
   cotisationsEludees: number
   tvaEludee: number
   caDissimule: number
+  /** P5bis — IS éludé par sous-déclaration du solde (pli 2065/2572) : assiette additionnelle
+   * du CONTROLE_FISCAL (eventEngine). Optionnel : compat sauvegardes antérieures. */
+  isElude?: number
+}
+
+// ————— Guichet réel (P5bis) — obligations DÉCLARATIVES (docs/GUICHET-REEL.md) —————
+// DÉCLARER n'est pas PAYER : chaque obligation arrive en « pli déclaratif » à signer ; la
+// signature seule arme l'échéance de paiement. Tous les champs d'état sont OPTIONNELS
+// (compat sauvegardes P2-P4, migration douce au premier tour).
+
+export type PeriodiciteUrssaf = 'MENSUELLE' | 'TRIMESTRIELLE'
+
+export type TypeDeclaration =
+  | 'URSSAF_MICRO'
+  | 'CA3'
+  | 'CA12'
+  | 'ACOMPTE_TVA_RSI'
+  | 'ACOMPTE_IS'
+  | 'SOLDE_IS'
+  | 'CFE_1447C'
+  /** Avis de CFE : établi par l'administration — on ne le déclare pas, on le PAIE (pli
+   * « Payer / ignorer », jamais sous-déclarable ; l'oubli est un simple impayé). */
+  | 'AVIS_CFE'
+  | 'DSN'
+  /** Faux courrier d'apparence officielle (CAUCHEMAR uniquement) — signer = dépense perdue. */
+  | 'PIEGE'
+
+export type StatutDeclaration =
+  | 'A_TRAITER'
+  | 'DECLAREE'
+  | 'MANQUANTE'
+  | 'MISE_EN_DEMEURE'
+  | 'TAXEE_OFFICE'
+  | 'REGULARISEE'
+
+export interface DeclarationDue {
+  /** Stable : `${type}-${annee}-${moisCalendaire}` (mois calendaire de la date limite). */
+  id: string
+  type: TypeDeclaration
+  /** Vrai nom du formulaire (« CA3 », « 2065 + 2572 », « DSN »…). */
+  formulaire: string
+  /** « CA de mars 2026 », « exercice 2026 »… */
+  periodeLibelle: string
+  moisLimite: MoisDeJeu
+  jourLimite: number
+  /** Pour URSSAF_MICRO : le CA de la période ; sinon : le montant dû (négatif = excédent à rembourser). */
+  montantPreRempli: number
+  /** Décaissement résultant du pré-rempli, FIGÉ à la génération (URSSAF_MICRO : cotisations
+   * calculées avec les taux de la période — ACRE comprise ; autres types : = montantPreRempli).
+   * La signature d'un montant corrigé applique la proportionnalité (calc micro linéaire). */
+  montantDuPreRempli: number
+  sousDeclarable: boolean
+  statut: StatutDeclaration
+  moisManquanteDepuis?: MoisDeJeu
+  /** Mois couverts par la période déclarée (micro : 1 en mensuel, 3 en trimestriel ou pour la
+   * première déclaration) — sert au compteur de CA nul et à la base de taxation d'office. */
+  moisCouverts?: number
+  /** Contenu du pli piège (CAUCHEMAR) — les indices sont TOUJOURS présents (compétence anti-arnaque). */
+  piege?: { expediteur: string; corps: string; indices: string[] }
+}
+
+export interface ReleveObligation {
+  dues: number
+  aLHeure: number
+  tardives: number
+  taxeesOffice: number
+}
+
+export interface MandatExpertComptable {
+  actif: boolean
+  honorairesMensuels: number
+  moisHonorairesImpayes: number
+}
+
+export interface GuichetEtat {
+  periodiciteUrssaf: PeriodiciteUrssaf
+  /** Fenêtre vivante : plis à traiter + plis en escalade (les réglés sortent, le relevé fait mémoire). */
+  declarations: DeclarationDue[]
+  /** CA encaissé (micro) depuis la dernière période déclarée — versé dans le pli à sa génération. */
+  caMicroPeriodeEnCours: number
+  /** Mois couverts par caMicroPeriodeEnCours (1re déclaration : 3, trimestriel : 3, mensuel : 1). */
+  moisMicroPeriodeEnCours?: number
+  /** Acomptes de TVA (réel simplifié) échus/signés pendant l'exercice CLOS — assiette du solde CA12. */
+  acomptesTVAVersesN1: number
+  /** Acomptes d'IS échus/signés pendant l'exercice CLOS — assiette du solde 2572. */
+  acomptesISVersesN1: number
+  /** Cumuls de l'année en cours, gelés dans les champs N1 à la bascule d'année. */
+  acomptesTVAVersesAnneeCourante: number
+  acomptesISVersesAnneeCourante: number
+  /** Déclarations manquantes sur la fenêtre glissante de 12 mois (récidive — poids des contrôles). */
+  manquantes12Mois: number
+  /** Mois consécutifs sans nouvelle déclaration manquante (déblocage du mandat EC). */
+  moisConsecutifsSansManquement: number
+  /** Mois consécutifs de CA nul DÉCLARÉ (micro) — au seuil légal, sortie du régime. */
+  moisCANulConsecutifs: number
+  mandatEC?: MandatExpertComptable
+  /** Relevé cumulatif des obligations (débriefing de fin de run) — les PIEGE n'y figurent pas. */
+  releve: Partial<Record<TypeDeclaration, ReleveObligation>>
+  /** Mois de jeu de chaque manquement (une entrée par déclaration), purgés au-delà de 12 mois. */
+  moisAvecManquement?: MoisDeJeu[]
+  /** Déclarations micro manquantes de l'année civile (majore la base de taxation d'office R613-10). */
+  manquantesMicroAnneeCivile?: number
+  /** Changement de périodicité demandé en décembre — appliqué à la clôture, effet au 1er janvier. */
+  changementPeriodicite?: PeriodiciteUrssaf
+  anneeChangementPeriodicite?: number
+  /** Déclaration initiale 1447-C oubliée : majoration de retard appliquée à la première CFE. */
+  cfe1447CManquee?: boolean
+  /** Plis pièges ignorés (compétence anti-arnaque — hook achievement P8). */
+  piegesIgnores?: number
+  /** Principal des taxations d'office émises à la clôture — poussé dans l'échéancier du tour suivant. */
+  echeancesEnAttente?: Echeance[]
+  /** La carte « Le saviez-vous ? » de la première taxation d'office a été montrée. */
+  premiereTaxationOfficeVue?: boolean
 }
 
 export interface Echeance {
@@ -284,6 +397,10 @@ export interface RapportMensuel {
   leSaviezVous: string | null
   /** P5 — comptes consolidés du mois (présent dès qu'un groupe est constitué). */
   consolidation?: ComptesConsolides
+  /** P5bis — activité du Guichet réel du tour : libellés des plis signés / passés manquants /
+   * taxés d'office, et note mensuelle de l'expert-comptable (DECOUVERTE, mandat EC ou DAF —
+   * rendue en bannette par l'UI SANS transiter par le pool d'événements, R6). */
+  guichet?: { signees: string[]; manquantes: string[]; taxeesOffice: string[]; noteEC: string | null }
 }
 
 export interface EtatPartie {
@@ -351,6 +468,9 @@ export interface EtatPartie {
   procedure?: ProcedureCollectiveEtat
   /** Plan de continuation homologué : apurement mensuel du passif gelé (issue du RJ). */
   planApurement?: { mensualite: number; moisRestants: number }
+  // ————— Guichet réel (P5bis) — champ OPTIONNEL : les sauvegardes P2-P4 restent chargeables telles quelles —————
+  /** Obligations déclaratives (parapheur, escalade, relevé) — migration douce au premier tour. */
+  guichet?: GuichetEtat
 }
 
 export interface DecisionsMensuelles {
@@ -403,6 +523,17 @@ export interface DecisionsMensuelles {
   /** Déposer le bilan (acte IV, en cessation des paiements) : ouverture d'un redressement
    * judiciaire — période d'observation seedée, dettes antérieures gelées jusqu'au jugement. */
   ouvrirProcedure?: boolean
+  // ————— Guichet réel (P5bis) —————
+  /** declarationId → montant signé (clampé [0, préRempli] par le moteur). Id absent = pli ignoré.
+   * Ignoré quand l'auto-signature est active (DECOUVERTE, mandat EC, DAF en poste). */
+  declarationsSignees?: Record<string, number>
+  /** Politique « tout signer au pré-rempli » (bots headless, avancerNMois) : signe tous les
+   * plis signables SAUF les pièges, APRÈS migration — prime sur declarationsSignees. */
+  signerToutParapheur?: boolean
+  /** Décembre uniquement, une fois par an — effet au 1er janvier (micro). */
+  changerPeriodiciteUrssaf?: PeriodiciteUrssaf
+  /** Souscrire (true) / résilier (false) le mandat EC — refusé par le moteur si non débloqué. */
+  mandatExpertComptable?: boolean
 }
 
 export interface ResultatTour {

@@ -9,6 +9,7 @@ import { creerPartie, type CreerPartieInput } from '../../../src/engine/sim/init
 import { resoudreTour } from '../../../src/engine/sim/turnResolver'
 import { acteCourant } from '../../../src/engine/sim/acte'
 import { calcIS } from '../../../src/engine/fiscal/is'
+import { structurerLBO } from '../../../src/engine/finance/lbo'
 import { ARCHETYPES } from '../../../src/data/archetypes'
 import { GROWTH_2026 } from '../../../src/data/growth2026'
 import { LEGAL_FR_2026 } from '../../../src/data/legalFR2026'
@@ -264,6 +265,97 @@ describe('covenant LBO à la clôture', () => {
   })
 })
 
+// ———————————————————— 2 bis. Dette senior LBO plafonnée au closing (anti-exploit) ————————————————————
+
+describe('dette senior LBO plafonnée au décaissement du closing', () => {
+  // Constantes de DESIGN du turnResolver, dupliquées ici comme ATTENDUS de test.
+  const LBO_DUREE_ANNEES = 7
+  const [tauxMin = 0, tauxMax = 0] = GROWTH_2026.lbo.tauxDetteSenior
+  const tauxLBO = (tauxMin + tauxMax) / 2
+
+  function cibleBonMarche(prixDemande: number) {
+    return {
+      id: 'c-lbo',
+      nom: 'Cible bon marché',
+      archetypeId: 'saas-b2b',
+      ebitdaAnnuel: 1_000_000,
+      prixDemande,
+      squelettesCaches: {},
+    }
+  }
+
+  it('levier > multiple payé : la dette tirée est clampée au cash du closing (zéro cash gratuit)', () => {
+    // EBITDA 1 M€ × levier 5 = 5 M€ structurés, mais le closing ne décaisse que 3 M€.
+    const etat = partieGroupe(4242)
+    etat.ciblesMA = [cibleBonMarche(3_000_000)]
+    const { etat: apres, rapport } = resoudreTour(etat, {
+      faireOffre: { cibleId: 'c-lbo', montant: 3_000_000 },
+      monterLBO: { cibleId: 'c-lbo', levier: 5 },
+    })
+    const tirage = ligne(rapport.encaissements, 'Dette senior LBO')
+    expect(tirage).toBeDefined()
+    expectClose(tirage!.montant, 3_000_000, 1e-6)
+    expectClose(ligne(rapport.decaissements, 'Acquisition')!.montant, 3_000_000, 1e-6)
+    // La mensualité suit le prorata du tirage (l'annuité constante est linéaire au principal).
+    const lboRef = structurerLBO({
+      ebitdaCible: 1_000_000,
+      levier: 5,
+      tauxAnnuel: tauxLBO,
+      dureeAnnees: LBO_DUREE_ANNEES,
+    })
+    const mensualiteAttendue = lboRef.mensualite * (3_000_000 / lboRef.detteSenior)
+    expectClose(apres.lboEnCours!.mensualite, mensualiteAttendue, 1e-9)
+    // La mensualité du mois du closing est décaissée et amortie dès ce tour (échéancier
+    // jour 10) : la dette restante = tirage − principal du premier mois.
+    const principalMois1 = mensualiteAttendue - 3_000_000 * (tauxLBO / 12)
+    expectClose(apres.lboEnCours!.detteRestante, 3_000_000 - principalMois1, 1e-6)
+    expect(rapport.alertes.some((a) => a.includes('limite le tirage'))).toBe(true)
+    expect(apres.groupe!.filiales).toHaveLength(1)
+  })
+
+  it("l'earn-out (différé de prix) n'est pas préfinancé : clamp au cashUpfront", () => {
+    const etat = partieGroupe(4242)
+    etat.ciblesMA = [cibleBonMarche(3_000_000)]
+    const { etat: apres, rapport } = resoudreTour(etat, {
+      faireOffre: { cibleId: 'c-lbo', montant: 3_000_000, earnOutPct: 0.5 },
+      monterLBO: { cibleId: 'c-lbo', levier: 5 },
+    })
+    // cashUpfront = 3 M€ × (1 − 0,5) = 1,5 M€ : la dette tirée s'y arrête.
+    expectClose(ligne(rapport.encaissements, 'Dette senior LBO')!.montant, 1_500_000, 1e-6)
+    // Dette restante = tirage − principal du premier mois (mensualité payée au closing).
+    const lboRef = structurerLBO({
+      ebitdaCible: 1_000_000,
+      levier: 5,
+      tauxAnnuel: tauxLBO,
+      dureeAnnees: LBO_DUREE_ANNEES,
+    })
+    const mensualiteAttendue = lboRef.mensualite * (1_500_000 / lboRef.detteSenior)
+    const principalMois1 = mensualiteAttendue - 1_500_000 * (tauxLBO / 12)
+    expectClose(apres.lboEnCours!.detteRestante, 1_500_000 - principalMois1, 1e-6)
+  })
+
+  it('levier inférieur au multiple payé : aucun clamp, la dette structurée est tirée en entier', () => {
+    const etat = partieGroupe(4242)
+    etat.ciblesMA = [cibleBonMarche(8_000_000)]
+    const { etat: apres, rapport } = resoudreTour(etat, {
+      faireOffre: { cibleId: 'c-lbo', montant: 8_000_000 },
+      monterLBO: { cibleId: 'c-lbo', levier: 3 },
+    })
+    const lboRef = structurerLBO({
+      ebitdaCible: 1_000_000,
+      levier: 3,
+      tauxAnnuel: tauxLBO,
+      dureeAnnees: LBO_DUREE_ANNEES,
+    })
+    expectClose(ligne(rapport.encaissements, 'Dette senior LBO')!.montant, lboRef.detteSenior, 1e-6)
+    expectClose(apres.lboEnCours!.mensualite, lboRef.mensualite, 1e-9)
+    // Dette restante = dette structurée − principal du premier mois (mensualité du closing).
+    const principalMois1 = lboRef.mensualite - lboRef.detteSenior * (tauxLBO / 12)
+    expectClose(apres.lboEnCours!.detteRestante, lboRef.detteSenior - principalMois1, 1e-6)
+    expect(rapport.alertes.some((a) => a.includes('limite le tirage'))).toBe(false)
+  })
+})
+
 // ————————————————————————————————— 3. Pipeline M&A spontané —————————————————————————————————
 
 describe('pipeline M&A spontané (fork rng dédié)', () => {
@@ -312,8 +404,9 @@ describe('pipeline M&A spontané (fork rng dédié)', () => {
       ...base,
       compteurs: { ...base.compteurs, caN1: 24_000_000 },
     }
-    // EBITDA annuel approché de la mère, recalculé avec la formule du moteur (mois 1 → 12 mois
-    // couverts, CA annualisé nul, pas de masse salariale) : caN1 × marge − structure × 12.
+    // EBITDA annuel approché de la mère, recalculé avec la formule du moteur : caN1 (24 M€)
+    // domine largement le CA annualisé de l'exercice en cours (jeune partie), pas de masse
+    // salariale : caN1 × marge − structure × 12.
     const structure = etat.entreprise.loyerMensuel + etat.entreprise.coutsFixesMensuels
     const ebitdaJoueur = 24_000_000 * etat.entreprise.margeBrute - structure * 12
     let courant = etat
@@ -331,6 +424,60 @@ describe('pipeline M&A spontané (fork rng dédié)', () => {
       expect(ebitda).toBeGreaterThanOrEqual(Math.max(CIBLE_EBITDA_PLANCHER, ebitdaJoueur * 0.2) - 1)
       expect(ebitda).toBeLessThanOrEqual(Math.max(CIBLE_EBITDA_PLANCHER, ebitdaJoueur * 0.8) + 1)
     }
+  })
+
+  it("l'annualisation à la clôture compte le mois courant (février : CA cumulé × 12/2, pas × 12)", () => {
+    // Sans exercice clos de référence (caN1 = 0), le CA annualisé porte l'EBITDA approché :
+    // à la clôture de février, le cumul couvre 2 mois — un diviseur d'un seul mois (l'ancien
+    // off-by-one) doublerait l'EBITDA et ferait sortir la cible générée des bornes de design
+    // (seed 11 : fraction tirée 0,788 — un doublement dépasserait la borne haute de 0,8).
+    const base = partieGroupe(11)
+    const etat: EtatPartie = {
+      ...base,
+      meta: { ...base.meta, mois: 14, moisCalendaire: 2, annee: 2027 },
+      compteurs: { ...base.compteurs, caN1: 0, caFactureAnnee: 20_000_000 },
+    }
+    ;(etat as EtatEvenements).cibleMASignalee = true
+    const { etat: apres } = resoudreTour(etat, {})
+    const cible = (apres.ciblesMA ?? [])[0]
+    expect(cible).toBeDefined()
+    // caFactureAnnee de l'état APRÈS le tour = exactement le cumul vu par la clôture.
+    const caAnnualise = apres.compteurs.caFactureAnnee * (12 / 2)
+    const structure =
+      (etat.entreprise.loyerMensuel + etat.entreprise.coutsFixesMensuels) * 12
+    const ebitdaJoueur = caAnnualise * etat.entreprise.margeBrute - structure
+    expect(cible!.ebitdaAnnuel).toBeGreaterThanOrEqual(ebitdaJoueur * 0.2 - 1)
+    expect(cible!.ebitdaAnnuel).toBeLessThanOrEqual(ebitdaJoueur * 0.8 + 1)
+  })
+})
+
+// ———————————————————— 3 bis. Reprise à la barre : fenêtre consommable (anti-exploit) ————————————————————
+
+describe('reprise à la barre — fenêtre ouverte par l’événement, consommée par la décision', () => {
+  it('sans fenêtre ouverte, la décision est inerte — même si l’événement a déjà été vu', () => {
+    const base = partieGroupe(4242)
+    const etat: EtatPartie = {
+      ...base,
+      evenementsVus: [...base.evenementsVus, 'reprise-a-la-barre'],
+    }
+    const { etat: apres, rapport } = resoudreTour(etat, { reprendreALaBarre: true })
+    expect(apres.groupe!.filiales).toHaveLength(0)
+    expect(ligne(rapport.decaissements, 'Reprise à la barre')).toBeUndefined()
+  })
+
+  it('fenêtre ouverte : une reprise (prix + passif social décaissés), puis le flag est consommé', () => {
+    const etat = partieGroupe(4242)
+    ;(etat as EtatEvenements).repriseALaBarreDisponible = true
+    const t1 = resoudreTour(etat, { reprendreALaBarre: true })
+    expect(t1.etat.groupe!.filiales).toHaveLength(1)
+    expect(ligne(t1.rapport.decaissements, 'Reprise à la barre — prix de cession')).toBeDefined()
+    expect(ligne(t1.rapport.decaissements, 'Reprise à la barre — passif social repris')).toBeDefined()
+    expect((t1.etat as EtatEvenements).repriseALaBarreDisponible).toBeUndefined()
+    // Reposer la même décision au tour suivant n'empile PAS une deuxième filiale :
+    // il faudrait un NOUVEAU tirage de l'événement (un nouveau jugement du tribunal).
+    const t2 = resoudreTour(t1.etat, { reprendreALaBarre: true })
+    expect(t2.etat.groupe!.filiales).toHaveLength(1)
+    expect(ligne(t2.rapport.decaissements, 'Reprise à la barre')).toBeUndefined()
   })
 })
 
@@ -364,7 +511,9 @@ describe('option d’intégration fiscale', () => {
         meta: { ...base.meta, mois: 40, moisCalendaire: 4, annee: 2029 },
         groupe: {
           ...base.groupe!,
-          ...(integration ? { integrationFiscaleActive: true, anneeOptionIF: 2029 } : {}),
+          // Option 2028 : la filiale (acquise en 2026) est membre du groupe intégré depuis
+          // l'exercice 2028, ANTÉRIEUR à 2029 — la QPFC de 1 % s'applique (art. 223 B).
+          ...(integration ? { integrationFiscaleActive: true, anneeOptionIF: 2028 } : {}),
         },
       }
       return resoudreTour(etat, { remonterDividende: { filialeId: 'fil-test', montant: dividende } })
@@ -379,6 +528,32 @@ describe('option d’intégration fiscale', () => {
       dividende * (GROWTH_2026.holdings.mereFille.qpfc - GROWTH_2026.holdings.integrationFiscale.qpfcDividendesIntragroupe),
       1e-6,
     )
+  })
+
+  it('premier exercice d’appartenance au groupe : QPFC mère-fille 5 % malgré l’option (art. 223 B)', () => {
+    const dividende = 100_000
+    const run = (integration: boolean): { etat: EtatPartie; rapport: RapportMensuel } => {
+      const base = partieGroupe(4242, [filialeTest({ treso: 500_000, acquiseAuMois: 1 })])
+      const etat: EtatPartie = {
+        ...base,
+        meta: { ...base.meta, mois: 40, moisCalendaire: 4, annee: 2029 },
+        groupe: {
+          ...base.groupe!,
+          // Option exercée en 2029 : premier exercice d'appartenance — la QPFC de 1 %
+          // (« depuis plus d'un exercice ») est refusée, repli sur le régime mère-fille.
+          ...(integration ? { integrationFiscaleActive: true, anneeOptionIF: 2029 } : {}),
+        },
+      }
+      return resoudreTour(etat, { remonterDividende: { filialeId: 'fil-test', montant: dividende } })
+    }
+    const sans = run(false)
+    const avec = run(true)
+    expectClose(
+      sans.etat.compteurs.resultatCumuleAnnee,
+      avec.etat.compteurs.resultatCumuleAnnee,
+      1e-6,
+    )
+    expect(avec.rapport.alertes.some((a) => a.includes('mère-fille'))).toBe(true)
   })
 
   it('bascule d’année : IS de groupe sur le résultat d’ensemble (déficit de filiale imputé)', () => {

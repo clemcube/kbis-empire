@@ -9,12 +9,14 @@ import { ARCHETYPES, DIFFICULTES } from '../../data/archetypes'
 import { createRng } from '../rng'
 import { baseCommunaleDepuisSeed } from '../fiscal/cfe'
 import { creerPret } from '../finance/loans'
+import { guichetInitial } from './guichet'
 import type { StatutJuridique } from '../types'
 import type {
   Concurrent,
   Difficulte,
   EtatPartie,
   ModeRun,
+  PeriodiciteUrssaf,
   Pret,
   RegimeImposition,
 } from './state'
@@ -41,6 +43,10 @@ export interface CreerPartieInput {
   areAllocationJournaliere?: number
   areMoisDroits?: number
   pretInitial?: { type: 'BANCAIRE' | 'HONNEUR'; montant: number; dureeMois: number }
+  /** P5bis — périodicité de la déclaration de CA URSSAF choisie au wizard (MICRO uniquement) :
+   * mensuelle = 12 petits prélèvements qui lissent, trimestrielle = 4 gros à provisionner.
+   * Défaut MENSUELLE — le choix s'applique dans TOUTES les difficultés. */
+  periodiciteUrssaf?: PeriodiciteUrssaf
 }
 
 function regimeImpositionInitial(statut: StatutJuridique): RegimeImposition {
@@ -167,5 +173,8 @@ export function creerPartie(input: CreerPartieInput): EtatPartie {
     cessation: { active: false, moisDebut: null },
     gameOver: null,
     historique: [],
+    // P5bis — Guichet réel : parapheur déclaratif vierge (le premier pli micro n'arrive
+    // qu'après le délai légal des 90 jours ; les autres obligations suivent leur calendrier).
+    guichet: guichetInitial(input.periodiciteUrssaf ?? 'MENSUELLE'),
   }
 }

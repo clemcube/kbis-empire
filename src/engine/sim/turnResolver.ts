@@ -15,11 +15,32 @@ import { LEGAL_FR_2026 } from '../../data/legalFR2026'
 import { GROWTH_2026 } from '../../data/growth2026'
 import { ARCHETYPES, DIFFICULTES, SIM_DESIGN } from '../../data/archetypes'
 import { EVENTS_TOUS } from '../../data/events'
+import { GUICHET_DESIGN } from '../../data/guichetDesign'
 import { createRng } from '../rng'
 import { facteurSaisonnier, evoluerMacroCycle } from '../market/seasonality'
 import { calculerDemande } from '../market/demand'
 import { adapterConcurrents } from '../market/competitors'
-import { echeancesDuMois, encaisserFactures, payerEcheances } from '../finance/cashflow'
+import {
+  chargesSocialesSalaries,
+  echeancesDuMois,
+  encaisserFactures,
+  payerEcheances,
+} from '../finance/cashflow'
+import {
+  LIBELLE_HONORAIRES_EC,
+  actualiserCompteursGuichet,
+  appliquerSignaturesGuichet,
+  escaladerGuichet,
+  genererDeclarationsGuichet,
+  genererPliPiegeCauchemar,
+  guichetAssure,
+  honorairesECDuMois,
+  mandatECDebloquable,
+  recidiveGuichet,
+  redigerNoteEC,
+  signaturesAuPreRempli,
+  sourceAutoSignature,
+} from './guichet'
 import { avancerPret, creerPret, evaluerDemandePret } from '../finance/loans'
 import { calculerBFR } from '../finance/bfr'
 import {
@@ -118,8 +139,15 @@ const PENALITE_LEGALITE_IMPAYE = 2
 const SEUIL_ALERTE_FRANCHISE_TVA = 0.8
 /** Types d'échéances majorés en cas d'impayé (retard déclaratif — LEGAL_FR_2026.controles). */
 const TYPES_MAJORES_RETARD: readonly TypeEcheance[] = ['URSSAF', 'TVA', 'ACOMPTE_IS', 'SOLDE_IS']
-/** Échéances fiscales et sociales dont l'impayé nourrit le compteur d'assignation (SIM_DESIGN). */
-const TYPES_FISCAUX_ASSIGNATION: readonly TypeEcheance[] = ['URSSAF', 'TVA', 'ACOMPTE_IS', 'CFE']
+/** Échéances fiscales et sociales dont l'impayé nourrit le compteur d'assignation (SIM_DESIGN).
+ * P5bis : + SOLDE_IS — le solde 2065/2572 est devenu un vrai flux (Guichet réel). */
+const TYPES_FISCAUX_ASSIGNATION: readonly TypeEcheance[] = [
+  'URSSAF',
+  'TVA',
+  'ACOMPTE_IS',
+  'SOLDE_IS',
+  'CFE',
+]
 /** Charges d'exploitation retenues dans le résultat fiscal approché (hors TVA et IS eux-mêmes). */
 const TYPES_CHARGES_RESULTAT: readonly TypeEcheance[] = [
   'LOYER',
@@ -201,6 +229,10 @@ const BRIS_CONSECUTIFS_PERTE_CONTROLE = 2
  * partagé avec le pipeline), passif social repris ≈ 25 % de la valeur des actifs. */
 const REPRISE_EBITDA_PCT_JOUEUR = 0.3
 const REPRISE_PASSIF_SOCIAL_PCT_ACTIFS = 0.25
+/** Id de l'événement d'acte IV qui ouvre UNE fenêtre de reprise à la barre (flag consommable
+ * `repriseALaBarreDisponible` — jamais l'historique `evenementsVus`, qui rendrait la reprise
+ * répétable à l'infini après une seule vue). */
+const ID_EVENEMENT_REPRISE_BARRE = 'reprise-a-la-barre'
 /** Jour d'échéance de la mensualité LBO (aligné sur les prêts, cashflow.ts) et libellé pivot. */
 const JOUR_MENSUALITE_LBO = 10
 const LIBELLE_MENSUALITE_LBO = 'Mensualité LBO — dette senior'
@@ -264,16 +296,66 @@ function masseSalarialeBruteMensuelle(e: EtatPartie): number {
   return individus + pools + directeurs
 }
 
+/**
+ * GUICHET RÉEL (P5bis) — charges sociales employeur ARRÊTÉES sur l'état courant, portées par
+ * le pli DSN (UN pli quel que soit l'acte, §2.3) : salariés individuels (actes I-II) ou pools
+ * ETP + directeurs (acte III, R9), plus les contributions mensuelles assises sur la masse
+ * (formation, apprentissage — déclarées via la DSN) dès l'acte II hors micro. Les cotisations
+ * personnelles du dirigeant n'y figurent pas (prélèvement automatique — LIMITES.md).
+ */
+function chargesDSNArretees(e: EtatPartie): number {
+  const effectifArrondi = Math.round(effectifTotal(e))
+  let charges: number
+  if (acteCourant(e) >= 3) {
+    charges = 0
+    for (const pool of e.poolsETP ?? []) {
+      if (pool.etp <= 0) continue
+      const cout = coutEmployeur({ brutMensuel: pool.brutMoyenMensuel, effectif: effectifArrondi })
+      charges += (cout.chargesPatronales + cout.chargesSalariales) * pool.etp
+    }
+    for (const directeur of e.directeurs ?? []) {
+      const cout = coutEmployeur({ brutMensuel: directeur.brutMensuel, effectif: effectifArrondi })
+      charges += cout.chargesPatronales + cout.chargesSalariales
+    }
+  } else {
+    charges = chargesSocialesSalaries(e.salaries)
+  }
+  if (acteCourant(e) >= 2 && e.entreprise.regimeImposition !== 'IR_MICRO') {
+    const masse = masseSalarialeBruteMensuelle(e)
+    if (masse > 0) {
+      for (const obligation of obligationsPourEffectif(effectifArrondi)) {
+        if (obligation.type === 'COUT_MENSUEL_PCT_MASSE' && typeof obligation.valeur === 'number') {
+          charges += obligation.valeur * masse
+        }
+      }
+    }
+  }
+  return charges
+}
+
 // ————————————————————————— Helpers acte IV (P5 — groupe, M&A, LBO) —————————————————————————
 
 /**
+ * Mois de l'année civile effectivement couverts par `compteurs.caFactureAnnee` au moment de
+ * l'appel — l'annualisation de l'EBITDA approché en dépend :
+ * - en phase DECISIONS, le cumul du mois courant n'a pas encore eu lieu : M − 1 mois couverts
+ *   (au tour de janvier, les compteurs portent encore l'exercice qui se ferme — 12 mois) ;
+ * - à la CLOTURE, le cumul du mois ET la bascule d'année ont eu lieu : M mois couverts
+ *   (janvier compris : 1 seul mois au cumul, annualisé × 12).
+ */
+function moisCouvertsCaAnnee(e: EtatPartie, phase: 'DECISIONS' | 'CLOTURE'): number {
+  if (phase === 'CLOTURE') return e.meta.moisCalendaire
+  return e.meta.moisCalendaire > 1 ? e.meta.moisCalendaire - 1 : MOIS_PAR_AN
+}
+
+/**
  * APPROX — EBITDA annuel approché de la mère : CA annuel de référence (exercice clos, à
- * défaut le cumul de l'année en cours annualisé sur les mois couverts) × marge brute, moins
- * les charges de structure annualisées (loyer + coûts fixes + masse salariale brute).
+ * défaut le cumul de l'année en cours annualisé sur les mois couverts — `moisCouvertsCaAnnee`,
+ * selon la phase du tour) × marge brute, moins les charges de structure annualisées
+ * (loyer + coûts fixes + masse salariale brute).
  * Sert de base aux valorisations, cibles M&A, covenants et procédures — pas au fiscal.
  */
-function ebitdaAnnuelApproche(e: EtatPartie): number {
-  const moisCouverts = e.meta.moisCalendaire > 1 ? e.meta.moisCalendaire - 1 : MOIS_PAR_AN
+function ebitdaAnnuelApproche(e: EtatPartie, moisCouverts: number): number {
   const caAnnualise = e.compteurs.caFactureAnnee * (MOIS_PAR_AN / moisCouverts)
   const caReference = Math.max(e.compteurs.caN1, caAnnualise)
   const chargesStructureAnnuelles =
@@ -288,12 +370,12 @@ function ebitdaAnnuelApproche(e: EtatPartie): number {
  * (ils s'élimineraient en consolidation) — pas de double comptage. Sert au covenant LBO,
  * au pipeline M&A et aux procédures collectives — jamais au fiscal.
  */
-function ebitdaAnnuelConsolide(e: EtatPartie): number {
+function ebitdaAnnuelConsolide(e: EtatPartie, moisCouverts: number): number {
   const filiales = (e.groupe?.filiales ?? []).reduce(
     (somme, filiale) => somme + filiale.ebitdaMensuelMoyen * MOIS_PAR_AN,
     0,
   )
-  return ebitdaAnnuelApproche(e) + filiales
+  return ebitdaAnnuelApproche(e, moisCouverts) + filiales
 }
 
 /** Dette financière portée par la mère : prêts (bancaire, honneur, BPI) + dette senior LBO. */
@@ -651,7 +733,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   // report, le groupe naît (acte IV immédiat) ; l'immatriculation de la holding se décaisse.
   if (decisions.creerHolding === true && e.groupe === undefined && acteCourant(e) >= 3) {
     const valorisation = valorisationSimple({
-      ebitdaAnnuel: ebitdaAnnuelApproche(e),
+      ebitdaAnnuel: ebitdaAnnuelApproche(e, moisCouvertsCaAnnee(e, 'DECISIONS')),
       multiple: multiplesSectoriels(e.entreprise.archetypeId),
     })
     const apport = creerHolding({ valorisationTitresApportes: valorisation })
@@ -775,11 +857,26 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
           montant: dividende,
         })
         const dureeDetentionMois = mois - filialeDividende.acquiseAuMois
+        // Art. 223 B — la QPFC de 1 % est réservée aux produits de participation perçus d'une
+        // filiale membre du groupe intégré « depuis plus d'un exercice » : les distributions
+        // du premier exercice d'appartenance restent à la QPFC mère-fille de 5 %.
+        // Proxy (exercices = années civiles) : année d'entrée dans le groupe intégré =
+        // max(année civile de l'acquisition, année de l'option), strictement antérieure à
+        // l'exercice courant.
+        const indexCalendaireCourant = e.meta.annee * MOIS_PAR_AN + (e.meta.moisCalendaire - 1)
+        const anneeAcquisition = Math.floor(
+          (indexCalendaireCourant - dureeDetentionMois) / MOIS_PAR_AN,
+        )
+        const anneeEntreeGroupeIntegre = Math.max(
+          anneeAcquisition,
+          e.groupe.anneeOptionIF ?? e.meta.annee,
+        )
         let baseImposable: number
         let regime: string
         if (
           integrationCouvreExercice(e.groupe, e.meta.annee) &&
-          eligibleIntegration({ detentionPct: filialeDividende.detentionPct })
+          eligibleIntegration({ detentionPct: filialeDividende.detentionPct }) &&
+          anneeEntreeGroupeIntegre < e.meta.annee
         ) {
           baseImposable = dividendeIntragroupeIntegre({ dividende }).baseImposable
           regime = 'intégration fiscale (QPFC 1 %)'
@@ -875,23 +972,34 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
             tauxAnnuel: tauxLBO,
             dureeAnnees: LBO_DUREE_ANNEES,
           })
+          // Design (anti-exploit) — la dette senior TIRÉE est plafonnée au décaissement du
+          // closing (cashUpfront) : un levier supérieur au multiple effectivement payé ne
+          // crée jamais de cash gratuit, et l'earn-out (différé de prix) n'est pas
+          // préfinancé. La mensualité suit le même prorata (l'annuité constante de
+          // structurerLBO est linéaire au principal — golden T17 intouché).
+          const detteTiree = Math.min(lbo.detteSenior, negociation.cashUpfront)
+          const prorataTirage = lbo.detteSenior > 0 ? detteTiree / lbo.detteSenior : 0
           e.lboEnCours = {
-            detteRestante: lbo.detteSenior,
-            mensualite: lbo.mensualite,
+            detteRestante: detteTiree,
+            mensualite: lbo.mensualite * prorataTirage,
             tauxAnnuel: tauxLBO,
             covenantSeuil: GROWTH_2026.lbo.covenantDetteNetteSurEbitdaMax,
             waiversUtilises: 0,
             brisConsecutifs: 0,
           }
-          e.treso += lbo.detteSenior
+          e.treso += detteTiree
           encaissements.push({
             libelle: 'Dette senior LBO tirée (holding de reprise)',
-            montant: lbo.detteSenior,
+            montant: detteTiree,
           })
           alertes.push(
-            `LBO monté : dette senior de ${Math.round(lbo.detteSenior)} € à ` +
+            `LBO monté : dette senior de ${Math.round(detteTiree)} € à ` +
               `${(tauxLBO * 100).toFixed(1)} % sur ${LBO_DUREE_ANNEES} ans — le covenant dette ` +
-              `nette / EBITDA (≤ ${e.lboEnCours.covenantSeuil}) sera testé à chaque clôture.`,
+              `nette / EBITDA (≤ ${e.lboEnCours.covenantSeuil}) sera testé à chaque clôture.` +
+              (detteTiree < lbo.detteSenior
+                ? ` Le pool bancaire limite le tirage au décaissement du closing ` +
+                  `(structuration à ${Math.round(lbo.detteSenior)} €).`
+                : ''),
           )
         }
         e.treso -= negociation.cashUpfront
@@ -962,15 +1070,19 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
 
   // Reprise à la barre : ouverte par l'événement d'acte IV dédié — actifs décotés par le
   // tribunal, mais passif social repris avec les contrats de travail (le dilemme).
+  // Le flag posé au tirage de l'événement est CONSOMMÉ ici : une fenêtre = une reprise
+  // (un nouveau jugement — un nouveau tirage de l'événement — rouvre la fenêtre).
+  const extensionReprise = e as EtatEvenements
   if (
     decisions.reprendreALaBarre === true &&
     e.groupe !== undefined &&
-    e.evenementsVus.includes('reprise-a-la-barre')
+    extensionReprise.repriseALaBarreDisponible === true
   ) {
+    delete extensionReprise.repriseALaBarreDisponible
     const rngBarre = rngTour.fork('a4-reprise')
     const ebitdaCibleBarre = Math.max(
       CIBLE_EBITDA_PLANCHER,
-      ebitdaAnnuelApproche(e) * REPRISE_EBITDA_PCT_JOUEUR,
+      ebitdaAnnuelApproche(e, moisCouvertsCaAnnee(e, 'DECISIONS')) * REPRISE_EBITDA_PCT_JOUEUR,
     )
     const actifs = valorisationSimple({
       ebitdaAnnuel: ebitdaCibleBarre,
@@ -1200,6 +1312,103 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   e.evenementsEnAttente = []
   e = purgerEffetsExpires(e)
 
+  // ————— GUICHET RÉEL (P5bis, étape entre DÉCISIONS et ÉCHÉANCES — §7.3) —————
+  // DÉCLARER n'est pas PAYER : les échéances déclaratives naissent ICI, de la SIGNATURE des
+  // plis (cashflow.echeancesDuMois ne les pousse plus dès que le guichet existe). Le chemin de
+  // code est UNIQUE pour toutes les difficultés — en DECOUVERTE / mandat EC / DAF en poste,
+  // seule la signature est automatique. Une déclaration non signée ne produit AUCUN mouvement
+  // ce mois-ci (invariant de réconciliation) : la dette naît plus tard, plus grosse (§4).
+  const migrationGuichet = guichetAssure(e)
+  if (migrationGuichet.migration) {
+    // Sauvegarde P2-P4 : migration douce — plis du TOUR COURANT générés depuis les compteurs
+    // existants (aucune obligation ne saute, aucun manquement rétroactif, relevé vierge).
+    genererDeclarationsGuichet({
+      e,
+      cible: 'TOUR_COURANT',
+      caEncaisseMoisTour: 0,
+      chargesDSN: chargesDSNArretees(e),
+      acreCouvraitLeMois: e.entreprise.acreMoisRestants > 0,
+    })
+  }
+  const guichetTour = migrationGuichet.guichet
+  // Changement de périodicité micro : décembre uniquement, une fois par an — enregistré ici,
+  // appliqué à la clôture (les plis de janvier suivent la nouvelle périodicité, §2.1).
+  if (decisions.changerPeriodiciteUrssaf !== undefined) {
+    if (
+      e.meta.moisCalendaire === 12 &&
+      guichetTour.anneeChangementPeriodicite !== e.meta.annee &&
+      decisions.changerPeriodiciteUrssaf !== guichetTour.periodiciteUrssaf
+    ) {
+      guichetTour.changementPeriodicite = decisions.changerPeriodiciteUrssaf
+      guichetTour.anneeChangementPeriodicite = e.meta.annee
+      alertes.push(
+        `Changement de périodicité URSSAF enregistré : déclaration ` +
+          `${decisions.changerPeriodiciteUrssaf === 'MENSUELLE' ? 'mensuelle' : 'trimestrielle'} ` +
+          `à compter du 1er janvier.`,
+      )
+    } else {
+      alertes.push(
+        `Changement de périodicité URSSAF refusé : l'option ne se prend qu'en décembre, une ` +
+          `fois par an, pour l'année suivante.`,
+      )
+    }
+  }
+  // Mandat expert-comptable (§5.3) : souscription méritée (12 mois sans manquement, ou
+  // proposé d'office dès l'acte III) / résiliation volontaire — révocable à tout moment.
+  if (decisions.mandatExpertComptable === true && guichetTour.mandatEC?.actif !== true) {
+    if (mandatECDebloquable(e)) {
+      guichetTour.mandatEC = {
+        actif: true,
+        honorairesMensuels: honorairesECDuMois(e),
+        moisHonorairesImpayes: 0,
+      }
+      alertes.push(
+        `Mandat signé : votre expert-comptable télétransmettra désormais toutes vos ` +
+          `déclarations au montant exact (honoraires : ${honorairesECDuMois(e)} €/mois).`,
+      )
+    } else {
+      alertes.push(
+        `Mandat expert-comptable refusé : le cabinet exige ` +
+          `${GUICHET_DESIGN.moisSansManquementPourMandat} mois consécutifs sans déclaration ` +
+          `manquante avant de reprendre un dossier.`,
+      )
+    }
+  } else if (decisions.mandatExpertComptable === false && guichetTour.mandatEC?.actif === true) {
+    delete guichetTour.mandatEC
+    alertes.push(`Mandat expert-comptable résilié : le parapheur déclaratif vous revient.`)
+  }
+  // Signatures du tour : automatiques (DECOUVERTE, mandat EC, DAF — l'EC ne fraude pas et ne
+  // trie pas votre courrier) ou manuelles (clamp moteur [0, préRempli], R2).
+  const sourceAuto = sourceAutoSignature(e)
+  const resultatSignatures = appliquerSignaturesGuichet({
+    e,
+    signatures:
+      decisions.signerToutParapheur === true
+        ? signaturesAuPreRempli(e)
+        : (decisions.declarationsSignees ?? {}),
+    signerTout: sourceAuto !== null || decisions.signerToutParapheur === true,
+  })
+  const echeancesGuichet: Echeance[] = [...resultatSignatures.echeances]
+  encaissements.push(...resultatSignatures.encaissements)
+  decaissements.push(...resultatSignatures.decaissements)
+  alertes.push(...resultatSignatures.alertes)
+  // Principal des taxations d'office émises à la clôture précédente : il entre dans
+  // l'échéancier de CE tour, au type fiscal d'origine (compteur d'assignation nourri).
+  if (guichetTour.echeancesEnAttente !== undefined) {
+    echeancesGuichet.push(...guichetTour.echeancesEnAttente)
+    delete guichetTour.echeancesEnAttente
+  }
+  // Honoraires du mandat EC : barème courant du régime, échéance CHARGES_FIXES au jour 1.
+  if (guichetTour.mandatEC?.actif === true) {
+    guichetTour.mandatEC.honorairesMensuels = honorairesECDuMois(e)
+    echeancesGuichet.push({
+      jour: 1,
+      libelle: LIBELLE_HONORAIRES_EC,
+      type: 'CHARGES_FIXES',
+      montant: guichetTour.mandatEC.honorairesMensuels,
+    })
+  }
+
   // ————— 2. MARCHÉ —————
   const saison = facteurSaisonnier(e.saisonnalite, e.meta.moisCalendaire)
   e.macroCycle = evoluerMacroCycle(e.macroCycle, rngMarche)
@@ -1335,7 +1544,11 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
 
   // Échéancier du mois (URSSAF le 5, prêts le 10, IS/CFE le 15, TVA le 20, pénalités le 25,
   // salaires le 28) — calculé AVANT la clôture : il s'appuie sur les compteurs du mois précédent.
+  // P5bis : les échéances déclaratives NÉES DES SIGNATURES du guichet s'y ajoutent (leur jour
+  // est le jour limite légal du pli — l'URSSAF micro passe ainsi du 5 au jour limite de la
+  // déclaration, correction de réalisme ; le 5 reste le jour de la DSN).
   let echeances = echeancesDuMois(e)
+  echeances.push(...echeancesGuichet)
 
   // Procédure collective (acte IV) : pendant la période d'observation, les dettes antérieures
   // sont GELÉES — les échéances PENALITE sortent de l'échéancier, l'encours est conservé tel
@@ -1399,6 +1612,11 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   const effectifArrondi = Math.round(effectifCourant)
   const masseMensuelle = masseSalarialeBruteMensuelle(e)
 
+  // P5bis — guichet actif : les charges sociales des pools/directeurs et les contributions
+  // mensuelles assises sur la masse sont DÉCLARATIVES (elles voyagent dans le pli DSN, signé
+  // au tour suivant la paie — la vraie mécanique). Sans guichet (états legacy en tests),
+  // l'ancien flux automatique demeure.
+  const guichetActif = e.guichet !== undefined
   if (acte >= 3) {
     // Paie des pools : coût employeur sur le brut moyen × ETP (coutEmployeur, A6).
     let netsPools = 0
@@ -1412,7 +1630,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     if (netsPools > 0) {
       echeances.push({ jour: JOUR_PAIE, libelle: 'Salaires nets (pools ETP)', type: 'SALAIRES', montant: netsPools })
     }
-    if (chargesPools > 0) {
+    if (chargesPools > 0 && !guichetActif) {
       echeances.push({
         jour: JOUR_CHARGES_SOCIALES,
         libelle: 'URSSAF — charges sociales (pools ETP)',
@@ -1431,7 +1649,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     if (netsDirecteurs > 0) {
       echeances.push({ jour: JOUR_PAIE, libelle: 'Salaires nets — directeurs', type: 'SALAIRES', montant: netsDirecteurs })
     }
-    if (chargesDirecteurs > 0) {
+    if (chargesDirecteurs > 0 && !guichetActif) {
       echeances.push({
         jour: JOUR_CHARGES_SOCIALES,
         libelle: 'URSSAF — charges sociales des directeurs',
@@ -1445,11 +1663,13 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   // en % de masse (formation, taxe d'apprentissage), OETH en décembre, index égalité en mars,
   // honoraires du CAC en juin. Le régime micro les élude (la CFP micro vit dans le micro-social).
   if (acte >= 2 && e.entreprise.regimeImposition !== 'IR_MICRO' && masseMensuelle > 0) {
-    for (const obligation of obligationsPourEffectif(effectifArrondi)) {
-      if (obligation.type !== 'COUT_MENSUEL_PCT_MASSE' || typeof obligation.valeur !== 'number') continue
-      const montant = obligation.valeur * masseMensuelle
-      if (montant > 0) {
-        echeances.push({ jour: JOUR_CHARGES_SOCIALES, libelle: obligation.libelle, type: 'URSSAF', montant })
+    if (!guichetActif) {
+      for (const obligation of obligationsPourEffectif(effectifArrondi)) {
+        if (obligation.type !== 'COUT_MENSUEL_PCT_MASSE' || typeof obligation.valeur !== 'number') continue
+        const montant = obligation.valeur * masseMensuelle
+        if (montant > 0) {
+          echeances.push({ jour: JOUR_CHARGES_SOCIALES, libelle: obligation.libelle, type: 'URSSAF', montant })
+        }
       }
     }
     // OETH — contribution annuelle en décembre si le quota n'est pas atteint ; le nombre de
@@ -1577,6 +1797,21 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   // Pendant l'observation d'une procédure collective, l'encours gelé reste dû tel quel.
   e.compteurs.penalitesEnAttente = [...penalitesGelees, ...penalitesSuivantes]
 
+  // P5bis — mandat EC : deux mois consécutifs d'honoraires impayés → le cabinet résilie et
+  // le parapheur déclaratif revient au joueur (§5.3).
+  if (e.guichet?.mandatEC?.actif === true) {
+    const honorairesImpayes = paiement.impayees.some((i) => i.libelle === LIBELLE_HONORAIRES_EC)
+    const mandat = e.guichet.mandatEC
+    mandat.moisHonorairesImpayes = honorairesImpayes ? mandat.moisHonorairesImpayes + 1 : 0
+    if (mandat.moisHonorairesImpayes >= GUICHET_DESIGN.moisHonorairesImpayesAvantResiliation) {
+      delete e.guichet.mandatEC
+      alertes.push(
+        `Votre expert-comptable résilie son mandat pour honoraires impayés : « Nous tenons ` +
+          `les comptes, pas la charité. » Le parapheur déclaratif vous revient.`,
+      )
+    }
+  }
+
   // Participation versée → climat social +5 (design, spec P4). Impayée : la dette vit
   // désormais dans la mécanique des pénalités reportées — pas de bonus de climat.
   if (e.meta.moisCalendaire === MOIS_VERSEMENT_PARTICIPATION && participationDue > 0) {
@@ -1641,6 +1876,9 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   // ————— 4. ÉVÉNEMENTS —————
   // Pool complet (actes I-III) : le tirage reçoit l'effectif réel (tags effectifMin) et
   // l'acte réel de la partie (une levée fait entrer en acte 3 sous les 50 salariés).
+  // P5bis — récidive déclarative (§4.4) : ≥ 3 manquements sur 12 mois glissants, le poids des
+  // contrôles URSSAF/fiscal est multiplié tant que la fenêtre reste chargée — l'administration
+  // vous a repéré, et les contrôles trouvent alors les irrégularités accumulées.
   const tires = tirerEvenements({
     etat: e,
     defs: EVENTS_TOUS,
@@ -1648,10 +1886,23 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     multPoidsNegatifs: difficulte.multPoidsEvenementsNegatifs,
     effectif: effectifArrondi,
     acte,
+    ...(recidiveGuichet(e)
+      ? {
+          multPoidsParId: {
+            'ctrl-urssaf': GUICHET_DESIGN.multPoidsControleRecidive,
+            'ctrl-fiscal': GUICHET_DESIGN.multPoidsControleRecidive,
+          },
+        }
+      : {}),
   })
   for (const def of tires) {
     evenementsDuMois.push({ id: def.id, titre: def.titre })
     if (!e.evenementsVus.includes(def.id)) e.evenementsVus.push(def.id)
+    // Chaque tirage de l'événement de reprise à la barre ouvre UNE fenêtre de reprise,
+    // consommée par la décision `reprendreALaBarre` (gué sur le groupe : acte IV seulement).
+    if (def.id === ID_EVENEMENT_REPRISE_BARRE && e.groupe !== undefined) {
+      ;(e as EtatEvenements).repriseALaBarreDisponible = true
+    }
     if (def.choix.length > 1) {
       e.evenementsEnAttente.push({ evenementId: def.id, moisTirage: mois })
     } else {
@@ -1675,6 +1926,15 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   if (e.meta.moisCalendaire === 1 && mois > 1) {
     compteurs.caN1 = compteurs.caFactureAnnee
     compteurs.tvaNetteDueN1 = Math.max(0, compteurs.tvaNetteCumuleeAnnee ?? 0)
+    // P5bis — Guichet réel : gel des acomptes échus de l'exercice clos (assiettes des soldes
+    // CA12 de mai et 2572 d'avril) ; la fenêtre de majoration R613-10 repart à zéro.
+    if (e.guichet !== undefined) {
+      e.guichet.acomptesTVAVersesN1 = e.guichet.acomptesTVAVersesAnneeCourante
+      e.guichet.acomptesISVersesN1 = e.guichet.acomptesISVersesAnneeCourante
+      e.guichet.acomptesTVAVersesAnneeCourante = 0
+      e.guichet.acomptesISVersesAnneeCourante = 0
+      e.guichet.manquantesMicroAnneeCivile = 0
+    }
     // APPROX — IS de l'exercice clos provisionné dans isN1 : il sera décaissé via les quatre
     // acomptes de l'année suivante (pas de ligne « solde IS » distincte en P2).
     // P5 — intégration fiscale : si l'option couvre l'exercice CLOS, l'IS du groupe se calcule
@@ -1873,6 +2133,10 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     }
   }
 
+  // P5bis — l'ACRE couvrait-elle le mois qui se clôt ? Capturé AVANT le décrément : les taux
+  // du pli micro généré à cette clôture sont FIGÉS sur la période déclarée (pas la date de
+  // signature) — mensuel et trimestriel restent équivalents au centime près.
+  const acreCouvraitLeMois = e.entreprise.acreMoisRestants > 0
   if (e.entreprise.acreMoisRestants > 0) e.entreprise.acreMoisRestants -= 1
   // Charge managériale : 0,5 pt/salarié sans délégation (formule P2 inchangée — effectifTotal
   // vaut salaries.length hors acte III) ; 0,15 pt/ETP + 3 pts par override avec délégation.
@@ -1958,12 +2222,65 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     }
   }
 
+  // ————— GUICHET RÉEL (P5bis) : escalade de clôture (§4) + génération des plis du tour suivant —————
+  let rapportGuichet: RapportMensuel['guichet']
+  let avisCfeIgnore = false
+  let premiereTaxationOffice = false
+  if (e.guichet !== undefined) {
+    const g = e.guichet
+    // Changement de périodicité demandé en décembre : appliqué à la clôture — les plis générés
+    // ci-dessous (ceux de janvier) suivent la nouvelle périodicité (effet au 1er janvier).
+    if (e.meta.moisCalendaire === 12 && g.changementPeriodicite !== undefined) {
+      g.periodiciteUrssaf = g.changementPeriodicite
+      delete g.changementPeriodicite
+    }
+    const escalade = escaladerGuichet({
+      e,
+      effectifArrondi,
+      legaliteImpaye: PENALITE_LEGALITE_IMPAYE,
+    })
+    e.compteurs.penalitesEnAttente.push(...escalade.penalites)
+    if (escalade.echeancesFutur.length > 0) {
+      g.echeancesEnAttente = [...(g.echeancesEnAttente ?? []), ...escalade.echeancesFutur]
+    }
+    if (escalade.deltaLegalite !== 0) {
+      e.scoreLegalite = clamp(e.scoreLegalite + escalade.deltaLegalite, 0, 100)
+    }
+    alertes.push(...escalade.alertes)
+    avisCfeIgnore = escalade.avisCfeIgnore
+    premiereTaxationOffice = escalade.premiereTaxationOffice
+    // Génération des plis du tour suivant depuis les compteurs ARRÊTÉS — 100 % déterministe,
+    // SANS RNG (R6) ; seuls les plis pièges CAUCHEMAR consomment le fork nommé 'guichet-pieges'.
+    const generation = genererDeclarationsGuichet({
+      e,
+      cible: 'TOUR_SUIVANT',
+      caEncaisseMoisTour: caEncaisseMoisHT,
+      chargesDSN: chargesDSNArretees(e),
+      acreCouvraitLeMois,
+    })
+    alertes.push(...generation.alertes)
+    if (e.meta.difficulte === 'CAUCHEMAR') {
+      genererPliPiegeCauchemar({ e, rng: rngTour.fork('guichet-pieges') })
+    }
+    actualiserCompteursGuichet(e, escalade.nbNouvellesManquantes)
+    rapportGuichet = {
+      signees: resultatSignatures.signees,
+      manquantes: escalade.manquantes,
+      taxeesOffice: escalade.taxeesOffice,
+      noteEC:
+        sourceAuto !== null
+          ? redigerNoteEC({ source: sourceAuto, plisSignes: resultatSignatures.plisSignes, etat: e })
+          : null,
+    }
+  }
+
   // Impayés fiscaux et sociaux consécutifs (URSSAF/TVA/IS/CFE) : au seuil SIM_DESIGN, les
   // créanciers publics assignent en redressement judiciaire — même trésorerie au-dessus du
   // découvert. Un seul mois où tout est payé remet le compteur à zéro.
-  const impayeFiscalCeMois = paiement.impayees.some((impayee) =>
-    TYPES_FISCAUX_ASSIGNATION.includes(impayee.type),
-  )
+  // P5bis : un avis de CFE ignoré au guichet est un IMPAYÉ du mois (leçon n° 1, §2.2).
+  const impayeFiscalCeMois =
+    paiement.impayees.some((impayee) => TYPES_FISCAUX_ASSIGNATION.includes(impayee.type)) ||
+    avisCfeIgnore
   compteurs.moisImpayesFiscauxConsecutifs = impayeFiscalCeMois
     ? (compteurs.moisImpayesFiscauxConsecutifs ?? 0) + 1
     : 0
@@ -1977,7 +2294,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
       const detteGelee = compteurs.penalitesEnAttente.reduce((somme, l) => somme + l.montant, 0)
       const jugement = resoudreRedressement({
         // Design — le tribunal apprécie la capacité de remboursement du GROUPE (acte IV).
-        ebitdaMoyenMensuel: ebitdaAnnuelConsolide(e) / MOIS_PAR_AN,
+        ebitdaMoyenMensuel: ebitdaAnnuelConsolide(e, moisCouvertsCaAnnee(e, 'CLOTURE')) / MOIS_PAR_AN,
         detteTotale: detteGelee,
         periodeObservationMois: e.procedure.observationMoisTotal,
       })
@@ -2092,7 +2409,10 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
       detteFinanciereMere(e) +
       filialesCovenant.reduce((somme, f) => somme + f.detteFinanciere, 0) -
       (e.treso + filialesCovenant.reduce((somme, f) => somme + f.treso, 0))
-    const covenant = verifierCovenant({ detteNette, ebitdaAnnuel: ebitdaAnnuelConsolide(e) })
+    const covenant = verifierCovenant({
+      detteNette,
+      ebitdaAnnuel: ebitdaAnnuelConsolide(e, moisCouvertsCaAnnee(e, 'CLOTURE')),
+    })
     if (covenant.respecte) {
       e.lboEnCours.brisConsecutifs = 0
       if (covenantForce) {
@@ -2154,7 +2474,7 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
       if (cibleSignalee || rngPipeline.next() < PIPELINE_PROBA_CIBLE_MENSUELLE) {
         const ebitdaCible = Math.max(
           CIBLE_EBITDA_PLANCHER,
-          ebitdaAnnuelApproche(e) *
+          ebitdaAnnuelApproche(e, moisCouvertsCaAnnee(e, 'CLOTURE')) *
             rngPipeline.range(CIBLE_EBITDA_PCT_JOUEUR_MIN, CIBLE_EBITDA_PCT_JOUEUR_MAX),
         )
         const cible = genererCible({
@@ -2307,8 +2627,14 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
     evenements: evenementsDuMois,
     echeancesImpayees: paiement.impayees.map((i) => i.libelle),
     alertes,
-    leSaviezVous: leSaviezVousDuMois({ etat: e, basculeTVA, plafondMicroFranchi, payees: paiement.payees }),
+    // La première taxation d'office de la partie a sa carte pédagogique dédiée (§4.3).
+    leSaviezVous: premiereTaxationOffice
+      ? `Taxée d'office : faute de déclaration après mise en demeure, l'administration évalue ` +
+        `elle-même votre base — au maximum du régime pour l'URSSAF (art. R613-10 du CSS), au ` +
+        `réel majoré pour la DGFiP. Déclarer, même sans pouvoir payer, coûte toujours moins cher.`
+      : leSaviezVousDuMois({ etat: e, basculeTVA, plafondMicroFranchi, payees: paiement.payees }),
   }
+  if (rapportGuichet !== undefined) rapport.guichet = rapportGuichet
   if (consolidationDuMois !== undefined) rapport.consolidation = consolidationDuMois
   e.historique.push(structuredClone(rapport))
 
@@ -2322,7 +2648,13 @@ export function resoudreTour(etat: EtatPartie, decisions: DecisionsMensuelles): 
   return { etat: e, rapport }
 }
 
-/** Boucle resoudreTour n fois (politique de décisions par défaut : ne rien faire). */
+/**
+ * Boucle resoudreTour n fois. Politique par défaut : ne rien décider, MAIS signer toutes les
+ * déclarations du Guichet réel au pré-rempli (§7.3.9, BLOQUANT balance-bot) — sans quoi toute
+ * simulation REALISTE+ meurt par radiation. Une politique fournie qui ne se prononce ni sur
+ * `declarationsSignees` ni sur `signerToutParapheur` reçoit le même filet ; pour simuler
+ * l'oubli, passer explicitement `declarationsSignees: {}`.
+ */
 export function avancerNMois(
   etat: EtatPartie,
   n: number,
@@ -2331,7 +2663,13 @@ export function avancerNMois(
   let courant = etat
   let dernier: ResultatTour | null = null
   for (let i = 0; i < n; i++) {
-    dernier = resoudreTour(courant, politique(courant))
+    const decisions = politique(courant)
+    dernier = resoudreTour(
+      courant,
+      decisions.declarationsSignees === undefined && decisions.signerToutParapheur === undefined
+        ? { ...decisions, signerToutParapheur: true }
+        : decisions,
+    )
     courant = dernier.etat
   }
   return dernier ?? { etat, rapport: rapportInerte(etat, 'Aucun tour résolu (n ≤ 0).') }

@@ -30,10 +30,12 @@ import { CovenantLBO } from './CovenantLBO'
 import { CreationHolding } from './CreationHolding'
 import { DialogueNAO } from './DialogueNAO'
 import { Echeancier } from './Echeancier'
+import { GardeFouCloture } from './GardeFouCloture'
 import { GraphiqueTreso } from './GraphiqueTreso'
 import { HoldingFiliales } from './HoldingFiliales'
 import { Organigramme, LIBELLES_POSTES } from './Organigramme'
 import { PanneauDecisions } from './PanneauDecisions'
+import { ParapheurDeclaratif, declarationsEnAttenteDeSignature } from './ParapheurDeclaratif'
 import { PipelineMA } from './PipelineMA'
 import { PolitiquesDelegation } from './PolitiquesDelegation'
 import { RapportDuMois } from './RapportDuMois'
@@ -69,6 +71,7 @@ type DecisionsDirection = Pick<
   | 'monterLBO'
   | 'demanderWaiver'
   | 'ouvrirProcedure'
+  | 'mandatExpertComptable'
 >
 
 /** Défauts d'affichage du volet politiques quand l'état n'en porte pas encore (design UI). */
@@ -150,6 +153,13 @@ function lignesParapheur(direction: DecisionsDirection, etat: EtatPartie): strin
   if (direction.ouvrirProcedure === true) {
     lignes.push("Dépôt de bilan — ouverture d'un redressement judiciaire")
   }
+  if (direction.mandatExpertComptable !== undefined) {
+    lignes.push(
+      direction.mandatExpertComptable
+        ? 'Mandat expert-comptable — souscription'
+        : 'Mandat expert-comptable — résiliation',
+    )
+  }
   return lignes
 }
 
@@ -157,12 +167,16 @@ export function Cockpit() {
   const etat = useGameStore((s) => s.etat)
   const dernierRapport = useGameStore((s) => s.dernierRapport)
   const reponsesEnAttente = useGameStore((s) => s.reponsesEnAttente)
+  const signaturesEnAttente = useGameStore((s) => s.signaturesEnAttente)
   const finDuMois = useGameStore((s) => s.finDuMois)
   const repondreEvenement = useGameStore((s) => s.repondreEvenement)
+  const signerDeclaration = useGameStore((s) => s.signerDeclaration)
   const quitterVersAccueil = useGameStore((s) => s.quitterVersAccueil)
   const [registreOuvert, setRegistreOuvert] = useState(false)
   const [onglet, setOnglet] = useState<Onglet>('GUICHET')
   const [direction, setDirection] = useState<DecisionsDirection>({})
+  /** Décisions retenues par le garde-fou de clôture (REALISTE) en attente de confirmation. */
+  const [clotureRetenue, setClotureRetenue] = useState<DecisionsMensuelles | null>(null)
 
   if (etat === null) {
     return (
@@ -199,10 +213,30 @@ export function Cockpit() {
   const consoDernierRapport = dernierRapport?.consolidation ?? null
   const ratioCovenant =
     consoDernierRapport !== null ? ratioDetteNetteEbitda(consoDernierRapport) : null
+  // Plis signables non couverts par le buffer (fonction de présentation adossée au moteur,
+  // vide dès que l'auto-signature est active) : badge FIN DU MOIS + garde-fou de clôture.
+  const declarationsNonSignees = declarationsEnAttenteDeSignature(etat, signaturesEnAttente)
+  const manquantesGardeFou = declarationsNonSignees.filter((decl) => decl.type !== 'PIEGE')
+  const difficulteRun = etat.meta.difficulte
 
   async function cloturer(decisions: DecisionsMensuelles): Promise<void> {
     // Le parapheur de direction part avec les décisions du guichet, puis se vide.
-    await finDuMois({ ...decisions, ...direction })
+    const fusion = { ...decisions, ...direction }
+    // Garde-fou de clôture (§5.2) : REALISTE uniquement — DECOUVERTE auto-signe (sans objet),
+    // CAUCHEMAR clôture sans confirmation (le badge est la seule alerte, c'est le mode).
+    if (difficulteRun === 'REALISTE' && manquantesGardeFou.length > 0) {
+      setClotureRetenue(fusion)
+      return
+    }
+    await finDuMois(fusion)
+    setDirection({})
+  }
+
+  async function cloturerQuandMeme(): Promise<void> {
+    if (clotureRetenue === null) return
+    const decisions = clotureRetenue
+    setClotureRetenue(null)
+    await finDuMois(decisions)
     setDirection({})
   }
 
@@ -279,6 +313,19 @@ export function Cockpit() {
                 attentes={etat.evenementsEnAttente}
                 reponses={reponsesEnAttente}
                 onRepondre={repondreEvenement}
+                noteEC={dernierRapport?.guichet?.noteEC ?? null}
+              />
+              <ParapheurDeclaratif
+                etat={etat}
+                signatures={signaturesEnAttente}
+                onSigner={signerDeclaration}
+                mandatEnAttente={direction.mandatExpertComptable ?? null}
+                onDemanderMandat={(souscrire) =>
+                  setDirection((d) => ({ ...d, mandatExpertComptable: souscrire }))
+                }
+                onAnnulerMandat={() =>
+                  setDirection(({ mandatExpertComptable: _retire, ...reste }) => reste)
+                }
               />
               <RapportDuMois rapport={dernierRapport} />
               <Echeancier echeances={echeances} bfr={bfr} />
@@ -449,6 +496,7 @@ export function Cockpit() {
             posteEmbaucheDefaut={POSTE_EMBAUCHE_DEFAUT}
             brutEmbaucheDefaut={archetype?.brutMensuelEmbaucheDefaut ?? BRUT_EMBAUCHE_SECOURS}
             moisSuivant={etat.meta.mois + 1}
+            declarationsEnAttente={declarationsNonSignees.length}
             onFinDuMois={cloturer}
           />
         </div>
@@ -468,6 +516,14 @@ export function Cockpit() {
       </footer>
 
       {registreOuvert && <GestionSauvegardes onFermer={() => setRegistreOuvert(false)} />}
+      {clotureRetenue !== null && (
+        <GardeFouCloture
+          declarations={manquantesGardeFou}
+          etat={etat}
+          onRetourner={() => setClotureRetenue(null)}
+          onCloturer={() => void cloturerQuandMeme()}
+        />
+      )}
     </div>
   )
 }

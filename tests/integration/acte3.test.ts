@@ -13,6 +13,7 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import { clear } from 'idb-keyval'
 import { acteCourant, effectifTotal } from '../../src/engine/sim/acte'
 import { calculParticipation } from '../../src/engine/social/participation'
+import { GROWTH_2026 } from '../../src/data/growth2026'
 import type {
   DecisionsMensuelles,
   EtatPartie,
@@ -148,6 +149,8 @@ async function jouerRun(): Promise<JournalRun> {
     const decisions: DecisionsMensuelles = {
       politiques: POLITIQUES_MARCHE,
       delegationActive: true,
+      // Guichet réel (P5bis) : le dirigeant honnête signe son parapheur chaque mois.
+      signerToutParapheur: true,
     }
     const nao = avant.naoEnCours
     if (nao !== undefined) {
@@ -194,15 +197,25 @@ describe('ACTE III JOUABLE — 24 mois EMPIRE via le store uniquement (atelier-l
     expect(journal.final.politiques?.pricing).toBe('MARCHE')
   })
 
-  it('(a) obligations de seuil ≥ 50 : la contribution formation à taux plein est décaissée chaque mois', () => {
-    for (const rapport of journal.rapports) {
-      const formation = ligne(
-        rapport.decaissements,
-        'Contribution à la formation professionnelle (taux plein)',
-      )
-      expect(formation, `formation absente au mois ${rapport.mois}`).toBeDefined()
-      expect(formation!.montant).toBeGreaterThan(0)
+  it('(a) obligations de seuil ≥ 50 : les cotisations DSN (charges + formation à taux plein) sont décaissées chaque mois dès la 2e paie (Guichet réel)', () => {
+    // P5bis — la contribution formation voyage dans le pli DSN de la paie du mois précédent :
+    // le premier décaissement tombe au tour 2 (la DSN de la paie de janvier s'exige en février).
+    for (const rapport of journal.rapports.slice(1)) {
+      const dsn = ligne(rapport.decaissements, 'URSSAF — cotisations DSN')
+      expect(dsn, `cotisations DSN absentes au mois ${rapport.mois}`).toBeDefined()
+      expect(dsn!.montant).toBeGreaterThan(0)
     }
+    // Le pli DSN vivant de l'état final inclut bien la formation à taux plein : son montant
+    // dépasse la masse × taux (les charges sociales des pools s'y ajoutent).
+    const pliDSN = journal.final.guichet?.declarations.find((d) => d.type === 'DSN')
+    expect(pliDSN).toBeDefined()
+    const masseFinale = (journal.final.poolsETP ?? []).reduce(
+      (somme, pool) => somme + pool.etp * pool.brutMoyenMensuel,
+      0,
+    )
+    expect(pliDSN!.montantPreRempli).toBeGreaterThan(
+      masseFinale * GROWTH_2026.seuils.s11.contributionFormation,
+    )
   })
 
   it('(b) participation : RSP calculée à la bascule d’année (résultat positif), versée en avril avec le forfait social', () => {

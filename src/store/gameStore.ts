@@ -33,10 +33,15 @@ export interface GameStore {
   /** Buffer des réponses aux événements en attente (evenementId → index du choix),
    *  fusionné dans les décisions puis vidé au prochain finDuMois. */
   reponsesEnAttente: Record<string, number>
+  /** P5bis — buffer des signatures du parapheur déclaratif (declarationId → montant signé,
+   *  clampé par le MOTEUR), même patron que reponsesEnAttente : fusionné à finDuMois, vidé après. */
+  signaturesEnAttente: Record<string, number>
   allerA(ecran: Ecran): void
   nouvellePartie(config: Parameters<typeof creerPartie>[0]): void
   finDuMois(decisions: DecisionsMensuelles): Promise<void>
   repondreEvenement(evenementId: string, indexChoix: number): void
+  /** Signe (ou corrige) un pli du parapheur — le montant sera clampé [0, préRempli] par le moteur. */
+  signerDeclaration(declarationId: string, montant: number): void
   sauvegarder(slot: SlotId): Promise<void>
   charger(slot: SlotId): Promise<void>
   rafraichirSlots(): Promise<void>
@@ -69,6 +74,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   tamponEnCours: null,
   chargementSlots: [],
   reponsesEnAttente: {},
+  signaturesEnAttente: {},
 
   allerA(ecran) {
     set({ ecran })
@@ -81,11 +87,12 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       dernierRapport: null,
       tamponEnCours: 'DÉPOSÉ',
       reponsesEnAttente: {},
+      signaturesEnAttente: {},
     })
   },
 
   async finDuMois(decisions) {
-    const { etat, reponsesEnAttente } = get()
+    const { etat, reponsesEnAttente, signaturesEnAttente } = get()
     if (etat === null) {
       throw new Error('Aucune partie en cours : impossible de clôturer le mois.')
     }
@@ -94,6 +101,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     const { etat: suivant, rapport } = resoudreTour(etat, {
       ...decisions,
       reponsesEvenements: { ...reponsesEnAttente, ...decisions.reponsesEvenements },
+      declarationsSignees: { ...signaturesEnAttente, ...decisions.declarationsSignees },
     })
     const tamponEnCours = contientControle(rapport)
       ? 'REDRESSÉ'
@@ -105,6 +113,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       dernierRapport: rapport,
       tamponEnCours,
       reponsesEnAttente: {},
+      signaturesEnAttente: {},
       ...(partieTerminee(suivant) ? { ecran: 'FIN' as const } : {}),
     })
     // Autosave : jamais bloquant pour la partie — un échec est logué, pas propagé.
@@ -116,6 +125,12 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   repondreEvenement(evenementId, indexChoix) {
     set((state) => ({
       reponsesEnAttente: { ...state.reponsesEnAttente, [evenementId]: indexChoix },
+    }))
+  },
+
+  signerDeclaration(declarationId, montant) {
+    set((state) => ({
+      signaturesEnAttente: { ...state.signaturesEnAttente, [declarationId]: montant },
     }))
   },
 
@@ -138,6 +153,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       dernierRapport: dernierRapportDe(etat),
       tamponEnCours: null,
       reponsesEnAttente: {},
+      signaturesEnAttente: {},
     })
   },
 
@@ -167,6 +183,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       dernierRapport: dernierRapportDe(etat),
       tamponEnCours: null,
       reponsesEnAttente: {},
+      signaturesEnAttente: {},
     })
   },
 
@@ -177,6 +194,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
       dernierRapport: null,
       tamponEnCours: null,
       reponsesEnAttente: {},
+      signaturesEnAttente: {},
     })
   },
 }))

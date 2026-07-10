@@ -145,6 +145,10 @@ export function AssistantCreation() {
           }
         : {}),
       ...(flux.pretInitial !== null ? { pretInitial: flux.pretInitial } : {}),
+      // P5bis — la périodicité URSSAF choisie au volet 4 ne concerne que le régime micro.
+      ...(flux.statutJuridique === 'MICRO'
+        ? { periodiciteUrssaf: brouillon.periodiciteUrssaf }
+        : {}),
     }
     useGameStore.getState().nouvellePartie(config)
     // Le plan d'affaires du volet 5 pré-remplit les MÊMES champs que les décisions mensuelles

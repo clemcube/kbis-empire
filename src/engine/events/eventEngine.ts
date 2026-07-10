@@ -52,6 +52,9 @@ export interface ExtensionEtatActe4 {
   cibleMASignalee?: boolean
   /** Un test de covenant est FORCÉ à la clôture du tour (bris de covenant — pool bancaire). */
   covenantTestForce?: boolean
+  /** Un jugement de cession vient d'ouvrir UNE fenêtre de reprise à la barre (événement
+   * `reprise-a-la-barre`) — flag consommé par la décision `reprendreALaBarre` du turnResolver. */
+  repriseALaBarreDisponible?: boolean
   /** Acquisitions du groupe, la plus récente en dernier (vue structurelle — voir AcquisitionEvenements). */
   acquisitions?: AcquisitionEvenements[]
   /** Filiales détenues — sert de défaut au filtre `groupeRequis` quand le tirage ne reçoit pas `groupe`. */
@@ -164,15 +167,27 @@ function acteDeriveDeLEffectif(effectif: number): number {
 
 // ————————————————————————————————— Tirage —————————————————————————————————
 
-function poidsEffectif(def: EvenementDef, multPoidsNegatifs: number): number {
-  return def.poids * (def.negatif ? multPoidsNegatifs : 1)
+function poidsEffectif(
+  def: EvenementDef,
+  multPoidsNegatifs: number,
+  multPoidsParId?: Readonly<Record<string, number>>,
+): number {
+  return def.poids * (def.negatif ? multPoidsNegatifs : 1) * (multPoidsParId?.[def.id] ?? 1)
 }
 
-function tiragePondere(pool: EvenementDef[], rng: Rng, multPoidsNegatifs: number): EvenementDef {
-  const total = pool.reduce((somme, def) => somme + poidsEffectif(def, multPoidsNegatifs), 0)
+function tiragePondere(
+  pool: EvenementDef[],
+  rng: Rng,
+  multPoidsNegatifs: number,
+  multPoidsParId?: Readonly<Record<string, number>>,
+): EvenementDef {
+  const total = pool.reduce(
+    (somme, def) => somme + poidsEffectif(def, multPoidsNegatifs, multPoidsParId),
+    0,
+  )
   let curseur = rng.next() * total
   for (const def of pool) {
-    curseur -= poidsEffectif(def, multPoidsNegatifs)
+    curseur -= poidsEffectif(def, multPoidsNegatifs, multPoidsParId)
     if (curseur <= 0) return def
   }
   return pool[pool.length - 1]!
@@ -197,8 +212,11 @@ export function tirerEvenements(input: {
   effectif?: number
   acte?: number
   groupe?: boolean
+  /** P5bis — multiplicateur de poids CIBLÉ par id d'événement (récidive déclarative du
+   * Guichet réel : ctrl-urssaf / ctrl-fiscal pèsent plus tant que la fenêtre reste chargée). */
+  multPoidsParId?: Readonly<Record<string, number>>
 }): EvenementDef[] {
-  const { etat, defs, rng, multPoidsNegatifs } = input
+  const { etat, defs, rng, multPoidsNegatifs, multPoidsParId } = input
   const effectif = input.effectif ?? etat.salaries.length
   const acte = input.acte ?? acteDeriveDeLEffectif(effectif)
   const groupe = input.groupe ?? (((etat as EtatEvenements).filiales?.length ?? 0) > 0)
@@ -231,7 +249,7 @@ export function tirerEvenements(input: {
   const cible = Math.max(forces.length, nbAleatoire)
   const pool = [...restants]
   while (resultat.length < cible && pool.length > 0) {
-    const tire = tiragePondere(pool, rng, multPoidsNegatifs)
+    const tire = tiragePondere(pool, rng, multPoidsNegatifs, multPoidsParId)
     resultat.push(tire)
     pool.splice(pool.indexOf(tire), 1)
   }
@@ -370,9 +388,10 @@ export function appliquerEffets(input: {
       }
       case 'CONTROLE_FISCAL': {
         // APPROX — impôt éludé sur le CA dissimulé approximé au taux normal d'IS,
-        // quel que soit le régime réel d'imposition.
+        // quel que soit le régime réel d'imposition. P5bis : l'IS éludé par sous-déclaration
+        // du solde (Guichet réel, irregularites.isElude) rejoint l'assiette du redressement.
         const impotElude = etat.irregularites.caDissimule * LEGAL_FR_2026.is.tauxNormal
-        const base = etat.irregularites.tvaEludee + impotElude
+        const base = etat.irregularites.tvaEludee + impotElude + (etat.irregularites.isElude ?? 0)
         if (base <= 0) {
           appliquerControleBlanc(etat)
         } else {
@@ -380,6 +399,7 @@ export function appliquerEffets(input: {
           etat.treso -= redressement
           etat.irregularites.tvaEludee = 0
           etat.irregularites.caDissimule = 0
+          etat.irregularites.isElude = 0
           lignes.push({ libelle: 'Redressement fiscal — majorations et intérêts de retard', montant: -redressement })
         }
         break
