@@ -50,4 +50,33 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        // Code-split : react et recharts/d3 sortent du chunk principal ; le runtime WebLLM
+        // (import dynamique uniquement) garde un nom stable pour l'exclusion du precache.
+        manualChunks(id: string) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('node_modules/@mlc-ai/')) return 'webllm'
+          if (
+            id.includes('node_modules/recharts/') ||
+            id.includes('node_modules/d3-') ||
+            id.includes('node_modules/victory-vendor/') ||
+            id.includes('node_modules/react-smooth/') ||
+            id.includes('node_modules/recharts-scale/')
+          ) {
+            return 'graphiques'
+          }
+          if (
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules/react-dom/') ||
+            id.includes('node_modules/scheduler/')
+          ) {
+            return 'react'
+          }
+          return undefined
+        },
+      },
+    },
+  },
 })
