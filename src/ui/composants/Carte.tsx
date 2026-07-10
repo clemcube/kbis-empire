@@ -14,9 +14,9 @@ export interface CarteProps {
 
 export function Carte({ numero, libelle, children, className = '' }: CarteProps) {
   return (
-    <section className={`relative border-2 border-trait bg-carte p-4 text-texte ${className}`}>
+    <section className={`feuille relative border border-trait bg-carte p-4 text-texte ${className}`}>
       {numero !== undefined && (
-        <span className="chiffres absolute right-2 top-2 border border-trait px-1.5 py-0.5 text-[0.65rem] leading-none opacity-80">
+        <span className="chiffres absolute right-2 top-2 border border-trait px-1.5 py-0.5 text-[0.65rem] leading-none opacity-60">
           {numero}
         </span>
       )}

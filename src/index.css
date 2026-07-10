@@ -33,28 +33,38 @@
   --color-ombre: var(--ombre);
 }
 
+/* Confort visuel (docs/DA-LISIBILITE.md) : contraste AA plafonné — jamais maximal —,
+   traits qui reculent, hiérarchie par l'élévation (ombre feuille) plutôt que par la bordure. */
 :root {
   --fond: var(--color-papier);
-  --texte: var(--color-encre);
-  --carte: #ffffff;
-  --trait: #5a5a63;
+  --texte: #24242c;
+  --carte: #fffef9;
+  --trait: #9a9aa4;
   --ombre: var(--color-encre);
+  --ombre-douce: 0 1px 2px rgb(27 27 34 / 0.08), 0 4px 14px -6px rgb(27 27 34 / 0.18);
   color-scheme: light;
 }
 
 .dark {
-  --fond: var(--color-nuit);
-  --texte: var(--color-papier);
-  --carte: var(--color-encre);
-  --trait: #8f8f99;
+  --fond: #14141b;
+  --texte: #d9d7d0;
+  --carte: #1e1e28;
+  --trait: #3f3f4c;
   --ombre: #000000;
+  --ombre-douce: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 18px -8px rgb(0 0 0 / 0.55);
   color-scheme: dark;
+  /* Accents recalibrés pour fond sombre : le Marianne papier disparaît la nuit,
+     le rouge tampon sature — versions lisibles, même sémantique. */
+  --color-marianne: #8f8fff;
+  --color-tampon: #ff5a5f;
+  --color-valide: #4cc47e;
 }
 
 body {
   background-color: var(--fond);
   color: var(--texte);
   font-family: var(--font-corps);
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -70,10 +80,15 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Libellé de cadre Cerfa : petites capitales espacées. */
+/* Libellé de cadre Cerfa : petites capitales espacées (0.05em — au-delà, texture fatigante). */
 .libelle-cerfa {
   font-variant-caps: all-small-caps;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.05em;
+}
+
+/* Feuille posée sur le bureau : l'élévation remplace la bordure lourde (DA-LISIBILITE P2). */
+.feuille {
+  box-shadow: var(--ombre-douce);
 }
 
 /* Objet de courrier passé au surligneur (trait épais sous la ligne de base). */
