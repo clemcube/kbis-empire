@@ -17,6 +17,7 @@
     "balance-report": "tsx scripts/balance-report.ts"
   },
   "dependencies": {
+    "@mlc-ai/web-llm": "^0.2.84",
     "comlink": "^4.4.2",
     "idb-keyval": "^6.2.2",
     "react": "^18.3.1",
