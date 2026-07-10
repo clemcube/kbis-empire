@@ -13,6 +13,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "audit-legal": "node scripts/audit-legal.mjs",
+    "icones-pwa": "node scripts/icones-pwa.mjs",
     "bench": "tsx scripts/bench.ts",
     "simulate": "tsx scripts/simulate.ts",
     "balance-report": "tsx scripts/balance-report.ts"
