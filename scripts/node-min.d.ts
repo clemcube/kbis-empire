@@ -9,6 +9,7 @@ declare module 'node:fs' {
   export function readdirSync(path: string): string[]
   export function readFileSync(path: string, encoding: 'utf-8'): string
   export function existsSync(path: string): boolean
+  export function statSync(path: string): { isDirectory(): boolean }
 }
 
 declare module 'node:path' {
@@ -26,4 +27,5 @@ declare module 'node:process' {
 
 declare module 'node:url' {
   export function pathToFileURL(path: string): { href: string }
+  export function fileURLToPath(url: string | URL): string
 }

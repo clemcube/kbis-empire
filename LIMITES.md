@@ -635,6 +635,40 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
   offre/LBO, fees, dividende, waiver, dépôt de bilan) s'empilent en local et partent fusionnées
   à la clôture — rien n'est signé avant FIN DU MOIS (R2).
 
+## Couche IA (P7 — src/ai/ : providers, orchestrateur, personas, actions)
+
+- **Modèle WebLLM par défaut** : `Ministral-3-3B-Instruct-2512-BF16-q4f16_1-MLC` (catalogue MLC
+  courant) — choix de DESIGN : éditeur français, meilleur compromis français/JSON ≤ 4B ;
+  téléchargement ~2 Go one-shot, cache IndexedDB géré par la lib. Réglable par configuration.
+- **Modèles API par défaut** (design, réglables) : Groq `llama-3.3-70b-versatile`, Gemini
+  `gemini-2.0-flash`, OpenRouter `meta-llama/llama-3.3-70b-instruct:free` (les modèles non
+  « :free » sont refusés à la construction), Ollama `llama3.2`. Ces identifiants de modèles
+  gratuits peuvent expirer côté fournisseur — à re-vérifier au branchement UI (P8).
+- **isAvailable sans réseau** pour les APIs à clé : présence d'une clé non vide, pas un ping —
+  une clé invalide n'est détectée qu'au premier chat (échec → bascule rules). Ollama, lui,
+  sonde réellement `/api/tags`.
+- **Bornes moteur transmises par l'appelant** : les fonctions de `src/ai/actions.ts` clampent
+  dans les bornes REÇUES (naoEnCours.bornes, bornesTermSheet…) — c'est le futur lot
+  d'intégration UI qui garantira que ces bornes viennent bien de l'état/du moteur (aucun
+  chemin UI n'existe encore ; la couche IA n'est importée nulle part dans l'app).
+- **Bornes de prêt, conditions fournisseur/client, delta de réputation** : les TYPES de bornes
+  (BornesPret, BornesFournisseur, BornesClientGrandCompte, BornesReputation) sont définis par
+  la couche IA ; le moteur n'expose pas encore de calculateur dédié pour ces négociations —
+  le lot d'intégration devra les produire côté moteur (design en attendant).
+- **Arbres de décision rules** : seuils (acceptation banquier à ratio dettes/CA < 0,6,
+  revendication NAO à 55-95 % de la fourchette selon climat, contre-valo VC à 15-45 %…) = pur
+  DESIGN de négociation, commentés dans `rules.ts` ; re-clampés par actions.ts de toute façon.
+- **dialogues.ts** : chargement tolérant (import.meta.glob) — formes acceptées : exports
+  `DIALOGUES`/`DIALOGUES_PERSONAS`/`default`, clés rapprochées par normalisation
+  (accents/casse/séparateurs), valeurs chaînes ou objets `{texte|text|replique}` aplatis.
+  Si le lot dialogues choisit une autre forme, le fallback dégrade sur 3 répliques neutres
+  intégrées par persona (le jeu reste jouable, moins varié).
+- **Défauts d'affichage dans les contextes compacts** : climat social 70 (aligné eventEngine),
+  arrondis € via Math.round — compaction de PROMPT uniquement, le moteur ne s'arrondit jamais.
+- **enFallback** : false quand rules est le provider CHOISI (aucune alternative dispo — mode
+  assumé) ; true seulement quand un provider actif a échoué (invalide ×2, timeout, réseau) et
+  que rules a pris le relais sur cette réponse.
+
 ## Périmètre
 
 - Année légale figée : 2026 (pas d'évolution des barèmes en cours de partie, sauf trajectoires
