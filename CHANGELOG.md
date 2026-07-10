@@ -1,5 +1,14 @@
 # CHANGELOG — KBIS : EMPIRE
 
+## [0.8.1] — 2026-07-10 — Contenu 206 événements + « Le saviez-vous ? » + confort visuel
+
+- Pool d'événements 164 → 206 (+42 actes I-IV : vie déclarative écho Guichet réel,
+  saisonnalité, ≥ 3 dédiés par archétype, vie de groupe) — zéro nouvel effet moteur.
+- `src/data/saviezVous.ts` : 40 cartes à déclencheur typé, renvois codex vérifiés.
+- Confort visuel (docs/DA-LISIBILITE.md) : contraste plafonné, accents nuit recalibrés,
+  élévation feuille. Verdict 3D : profondeur papier CSS, pas de WebGL.
+- 1374 tests verts.
+
 ## [0.8.0] — 2026-07-10 — P6 : acte V « Le Monde » jouable (international, IPO, Pilier 2, OPA)
 
 - **Intégration acte V dans la boucle mensuelle** : filiales étrangères 9 pays (cours seedés
