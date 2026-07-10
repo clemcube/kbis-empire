@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { createRng } from '../../../src/engine/rng'
 import {
   appliquerEffets,
+  embargoActif,
+  facteurChocChange,
   facteurGuerreDesPrix,
   multiplicateurActif,
   purgerEffetsExpires,
@@ -12,7 +14,7 @@ import {
   type EvenementDef,
 } from '../../../src/engine/events/eventEngine'
 import type { Directeur } from '../../../src/engine/org/orgchart'
-import { EVENTS_ACTES_1_2, EVENTS_ACTE_3, EVENTS_ACTE_4 } from '../../../src/data/events'
+import { EVENTS_ACTES_1_2, EVENTS_ACTE_3, EVENTS_ACTE_4, EVENTS_ACTE_5 } from '../../../src/data/events'
 import { LEGAL_FR_2026 } from '../../../src/data/legalFR2026'
 import type { EtatPartie, Facture, Salarie } from '../../../src/engine/sim/state'
 import { expectClose } from '../../helpers'
@@ -348,6 +350,82 @@ describe('tirerEvenements', () => {
     for (let seed = 1; seed <= 60; seed++) {
       tirages += tirerEvenements({
         etat, defs, rng: createRng(seed), multPoidsNegatifs: 1, effectif: 300, groupe: false,
+      }).length
+    }
+    expect(tirages).toBeGreaterThan(0)
+  })
+
+  it("acte 5 dérivé de l'effectif : un événement actes [5] sort à 1 200 salariés, jamais à 600", () => {
+    const defs = [defTest({ id: 'acte5-only', tags: { actes: [5] } })]
+    const etat = creerEtat()
+    let tirages = 0
+    for (let seed = 1; seed <= 40; seed++) {
+      expect(idsTires(etat, defs, seed, 600)).toEqual([])
+      tirages += idsTires(etat, defs, seed, 1200).length
+    }
+    expect(tirages).toBeGreaterThan(0)
+  })
+
+  it('filtre par filialesEtrangeresRequises : exclu sans filiale étrangère, éligible quand le paramètre est vrai', () => {
+    const defs = [defTest({ id: 'vie-internationale', tags: { actes: [5], filialesEtrangeresRequises: true } })]
+    const etat = creerEtat()
+    let tirages = 0
+    for (let seed = 1; seed <= 40; seed++) {
+      const sans = tirerEvenements({
+        etat, defs, rng: createRng(seed), multPoidsNegatifs: 1, effectif: 1200, filialesEtrangeres: false,
+      })
+      expect(sans).toEqual([])
+      tirages += tirerEvenements({
+        etat, defs, rng: createRng(seed), multPoidsNegatifs: 1, effectif: 1200, filialesEtrangeres: true,
+      }).length
+    }
+    expect(tirages).toBeGreaterThan(0)
+  })
+
+  it("dérive les filiales étrangères de l'état quand le paramètre est omis (pays ≠ FR requis, pays absent = domestique)", () => {
+    const defs = [defTest({ id: 'vie-internationale', tags: { actes: [5], filialesEtrangeresRequises: true } })]
+    const sansPays: EtatEvenements = { ...creerEtat(), filiales: [{ id: 'fil-1' }] }
+    const domestique: EtatEvenements = { ...creerEtat(), filiales: [{ id: 'fil-1', pays: 'FR' }] }
+    const etrangere: EtatEvenements = { ...creerEtat(), filiales: [{ id: 'fil-1', pays: 'FR' }, { id: 'fil-2', pays: 'US' }] }
+    let tirages = 0
+    for (let seed = 1; seed <= 40; seed++) {
+      expect(
+        tirerEvenements({ etat: sansPays, defs, rng: createRng(seed), multPoidsNegatifs: 1, effectif: 1200 }),
+      ).toEqual([])
+      expect(
+        tirerEvenements({ etat: domestique, defs, rng: createRng(seed), multPoidsNegatifs: 1, effectif: 1200 }),
+      ).toEqual([])
+      tirages += tirerEvenements({
+        etat: etrangere, defs, rng: createRng(seed), multPoidsNegatifs: 1, effectif: 1200,
+      }).length
+    }
+    expect(tirages).toBeGreaterThan(0)
+  })
+
+  it("un événement acte V sans filialesEtrangeresRequises (pool réel) reste tirable sans filiale étrangère", () => {
+    const defs = EVENTS_ACTE_5.filter((d) => d.id === 'opa-hostile-concurrent')
+    const etat = creerEtat()
+    let tirages = 0
+    for (let seed = 1; seed <= 60; seed++) {
+      tirages += tirerEvenements({
+        etat, defs, rng: createRng(seed), multPoidsNegatifs: 1, effectif: 1200, filialesEtrangeres: false,
+      }).length
+    }
+    expect(tirages).toBeGreaterThan(0)
+  })
+
+  it('controle-pilier2 (pool réel) : hors de portée à 1 200 salariés SANS filiale étrangère, tirable avec', () => {
+    const defs = EVENTS_ACTE_5.filter((d) => d.id === 'controle-pilier2')
+    const etat = creerEtat()
+    let tirages = 0
+    for (let seed = 1; seed <= 60; seed++) {
+      expect(
+        tirerEvenements({
+          etat, defs, rng: createRng(seed), multPoidsNegatifs: 1, effectif: 1200, filialesEtrangeres: false,
+        }),
+      ).toEqual([])
+      tirages += tirerEvenements({
+        etat, defs, rng: createRng(seed), multPoidsNegatifs: 1, effectif: 1200, filialesEtrangeres: true,
       }).length
     }
     expect(tirages).toBeGreaterThan(0)
@@ -816,5 +894,169 @@ describe('appliquerEffets — effets acte IV', () => {
 
   it("facteurGuerreDesPrix vaut 1 sur un état P2/P3 qui n'a jamais connu de guerre des prix", () => {
     expect(facteurGuerreDesPrix(creerEtat())).toBe(1)
+  })
+})
+
+// ————————————————————————————————— Effets acte V (P8) —————————————————————————————————
+
+describe('appliquerEffets — effets acte V', () => {
+  it("est pure sur les six nouveaux effets : l'état d'entrée n'est jamais muté", () => {
+    const etat: EtatEvenements = {
+      ...creerEtat(),
+      filiales: [{ id: 'fil-1', pays: 'US' }],
+      chocsChange: [{ pays: 'PL', facteur: 1.05, moisFin: 10 }],
+      embargos: [{ pays: 'MA', moisFin: 10 }],
+    }
+    const instantane = JSON.stringify(etat)
+    appliquerEffets({
+      etat,
+      effets: [
+        { type: 'OPA_HOSTILE_LANCEE' },
+        { type: 'PROFIT_WARNING_EXIGE' },
+        { type: 'CONTROLE_PILIER2' },
+        { type: 'CONTROLE_PRIX_TRANSFERT' },
+        { type: 'CHOC_CHANGE', pays: 'US', facteur: 0.88, moisDuree: 6 },
+        { type: 'EMBARGO_PAYS', pays: 'CN', moisDuree: 12 },
+      ],
+      rng: createRng(1),
+    })
+    expect(JSON.stringify(etat)).toBe(instantane)
+  })
+
+  it('OPA_HOSTILE_LANCEE pose le flag opaHostileEnCours et remonte une alerte, sans mouvement de trésorerie', () => {
+    const { etat, lignes, alertes } = appliquerEffets({
+      etat: creerEtat(),
+      effets: [{ type: 'OPA_HOSTILE_LANCEE' }],
+      rng: createRng(1),
+    })
+    expect(etat.opaHostileEnCours).toBe(true)
+    expect(alertes).toHaveLength(1)
+    expect(alertes[0]).toContain('offre publique')
+    expect(lignes).toEqual([])
+    expect(etat.treso).toBe(10_000)
+  })
+
+  it('PROFIT_WARNING_EXIGE pose le flag profitWarningExige et remonte une alerte', () => {
+    const { etat, alertes } = appliquerEffets({
+      etat: creerEtat(),
+      effets: [{ type: 'PROFIT_WARNING_EXIGE' }],
+      rng: createRng(1),
+    })
+    expect(etat.profitWarningExige).toBe(true)
+    expect(alertes.some((a) => a.includes('avertissement sur résultats'))).toBe(true)
+  })
+
+  it('CONTROLE_PILIER2 et CONTROLE_PRIX_TRANSFERT posent leurs flags (signaux P6) avec alertes, sans redressement immédiat', () => {
+    const { etat, lignes, alertes } = appliquerEffets({
+      etat: creerEtat(),
+      effets: [{ type: 'CONTROLE_PILIER2' }, { type: 'CONTROLE_PRIX_TRANSFERT' }],
+      rng: createRng(1),
+    })
+    expect(etat.controlePilier2).toBe(true)
+    expect(etat.controlePrixTransfert).toBe(true)
+    expect(alertes).toHaveLength(2)
+    expect(alertes[0]).toContain('Pilier 2')
+    expect(alertes[1]).toContain('prix de transfert')
+    expect(lignes).toEqual([]) // aucun montant : le calcul appartient au moteur P6 (R2)
+    expect(etat.treso).toBe(10_000)
+  })
+
+  it('CHOC_CHANGE pose un choc borné dans le temps, lu par facteurChocChange pays par pays', () => {
+    const { etat, alertes } = appliquerEffets({
+      etat: creerEtat(), // mois 3
+      effets: [{ type: 'CHOC_CHANGE', pays: 'US', facteur: 0.88, moisDuree: 6 }],
+      rng: createRng(1),
+    })
+    expect(etat.chocsChange).toEqual([{ pays: 'US', facteur: 0.88, moisFin: 9 }])
+    expect(facteurChocChange(etat, 'US')).toBeCloseTo(0.88)
+    expect(facteurChocChange(etat, 'CN')).toBe(1)
+    expect(alertes.some((a) => a.includes('États-Unis'))).toBe(true)
+
+    const pendant = { ...etat, meta: { ...etat.meta, mois: 8 } }
+    expect(facteurChocChange(pendant, 'US')).toBeCloseTo(0.88)
+
+    const apres = { ...etat, meta: { ...etat.meta, mois: 9 } }
+    expect(facteurChocChange(apres, 'US')).toBe(1)
+  })
+
+  it('CHOC_CHANGE : un nouveau choc sur le MÊME pays remplace le précédent, les pays différents coexistent', () => {
+    const premier = appliquerEffets({
+      etat: creerEtat(),
+      effets: [{ type: 'CHOC_CHANGE', pays: 'US', facteur: 0.9, moisDuree: 2 }],
+      rng: createRng(1),
+    }).etat
+    const second = appliquerEffets({
+      etat: premier,
+      effets: [
+        { type: 'CHOC_CHANGE', pays: 'US', facteur: 0.8, moisDuree: 6 },
+        { type: 'CHOC_CHANGE', pays: 'PL', facteur: 1.08, moisDuree: 4 },
+      ],
+      rng: createRng(1),
+    }).etat
+    expect(second.chocsChange).toEqual([
+      { pays: 'US', facteur: 0.8, moisFin: 9 },
+      { pays: 'PL', facteur: 1.08, moisFin: 7 },
+    ])
+    expect(facteurChocChange(second, 'US')).toBeCloseTo(0.8)
+    expect(facteurChocChange(second, 'PL')).toBeCloseTo(1.08)
+  })
+
+  it('purgerEffetsExpires retire les chocs de change expirés, conserve les actifs, et reste pur', () => {
+    const etat: EtatEvenements = {
+      ...creerEtat(), // mois 3
+      chocsChange: [
+        { pays: 'US', facteur: 0.9, moisFin: 3 }, // expiré (moisFin ≤ mois)
+        { pays: 'PL', facteur: 1.08, moisFin: 8 },
+      ],
+    }
+    const purge = purgerEffetsExpires(etat)
+    expect(purge.chocsChange).toEqual([{ pays: 'PL', facteur: 1.08, moisFin: 8 }])
+    expect(etat.chocsChange).toHaveLength(2) // purge pure : l'entrée est intacte
+
+    const toutExpire: EtatEvenements = { ...creerEtat(), chocsChange: [{ pays: 'US', facteur: 0.9, moisFin: 2 }] }
+    expect(purgerEffetsExpires(toutExpire).chocsChange).toBeUndefined()
+  })
+
+  it("EMBARGO_PAYS pose l'embargo borné dans le temps, lu par embargoActif pays par pays", () => {
+    const { etat, alertes } = appliquerEffets({
+      etat: creerEtat(), // mois 3
+      effets: [{ type: 'EMBARGO_PAYS', pays: 'CN', moisDuree: 12 }],
+      rng: createRng(1),
+    })
+    expect(etat.embargos).toEqual([{ pays: 'CN', moisFin: 15 }])
+    expect(embargoActif(etat, 'CN')).toBe(true)
+    expect(embargoActif(etat, 'US')).toBe(false)
+    expect(alertes.some((a) => a.includes('Chine'))).toBe(true)
+
+    const apres = { ...etat, meta: { ...etat.meta, mois: 15 } }
+    expect(embargoActif(apres, 'CN')).toBe(false)
+  })
+
+  it('EMBARGO_PAYS : renouvellement sur le même pays remplacé, purge des embargos expirés pure', () => {
+    const premier = appliquerEffets({
+      etat: creerEtat(),
+      effets: [{ type: 'EMBARGO_PAYS', pays: 'CN', moisDuree: 2 }],
+      rng: createRng(1),
+    }).etat
+    const renouvele = appliquerEffets({
+      etat: premier,
+      effets: [{ type: 'EMBARGO_PAYS', pays: 'CN', moisDuree: 12 }],
+      rng: createRng(1),
+    }).etat
+    expect(renouvele.embargos).toEqual([{ pays: 'CN', moisFin: 15 }])
+
+    const expire: EtatEvenements = { ...renouvele, meta: { ...renouvele.meta, mois: 15 } }
+    const purge = purgerEffetsExpires(expire)
+    expect(purge.embargos).toBeUndefined()
+    expect(expire.embargos).toHaveLength(1) // purge pure : l'entrée est intacte
+  })
+
+  it('facteurChocChange vaut 1 et embargoActif est faux sur un état P2-P4 sans acte V', () => {
+    const etat: EtatEvenements = creerEtat()
+    expect(facteurChocChange(etat, 'US')).toBe(1)
+    expect(facteurChocChange(etat, 'CN')).toBe(1)
+    expect(embargoActif(etat, 'US')).toBe(false)
+    expect(purgerEffetsExpires(etat).chocsChange).toBeUndefined()
+    expect(purgerEffetsExpires(etat).embargos).toBeUndefined()
   })
 })

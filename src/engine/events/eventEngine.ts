@@ -1,14 +1,15 @@
-// Moteur d'événements (actes I-IV) — tirage pondéré déterministe et application pure des effets.
+// Moteur d'événements (actes I-V) — tirage pondéré déterministe et application pure des effets.
 // Règle R5 : fonctions pures, zéro effet de bord, toute stochasticité passe par le Rng fourni,
 // aucune mutation des entrées (les états retournés sont de nouveaux objets).
-// Règle R1 : les seules valeurs légales référencées viennent de LEGAL_FR_2026 ; les paramètres
-// de DESIGN du tirage (probabilités, seuil d'acte) vivent dans src/data/events.ts.
+// Règle R1 : les seules valeurs légales référencées viennent de LEGAL_FR_2026 / COUNTRIES_2026 ;
+// les paramètres de DESIGN du tirage (probabilités, seuils d'acte) vivent dans src/data/events.ts.
 
 import type { Rng } from '../rng'
 import type { MoisDeJeu } from '../types'
 import type { EtatPartie, LigneFlux, RegimeTVAEtat } from '../sim/state'
 import type { Directeur, PosteDirecteur } from '../org/orgchart'
 import { LEGAL_FR_2026 } from '../../data/legalFR2026'
+import { COUNTRIES_2026, type CodePays } from '../../data/countries2026'
 import { TIRAGE_EVENEMENTS } from '../../data/events'
 
 // ————————————————————————————————— Types —————————————————————————————————
@@ -54,13 +55,50 @@ export interface ExtensionEtatActe4 {
   covenantTestForce?: boolean
   /** Acquisitions du groupe, la plus récente en dernier (vue structurelle — voir AcquisitionEvenements). */
   acquisitions?: AcquisitionEvenements[]
-  /** Filiales détenues — sert de défaut au filtre `groupeRequis` quand le tirage ne reçoit pas `groupe`. */
-  filiales?: { id: string }[]
+  /**
+   * Filiales détenues — sert de défaut au filtre `groupeRequis` quand le tirage ne reçoit pas
+   * `groupe`. Le champ optionnel `pays` (code A15 — posé par l'intégrateur P6) sert de défaut
+   * au filtre `filialesEtrangeresRequises` (acte V) ; les états P5 (sans pays) dérivent false.
+   */
+  filiales?: { id: string; pays?: string }[]
   /** Guerre des prix active (GUERRE_DES_PRIX) — la plus récente remplace la précédente (design). */
   guerreDesPrix?: GuerreDesPrixActive
 }
 
-export type EtatEvenements = EtatPartie & ExtensionEtatActe3 & ExtensionEtatActe4
+/** Choc de change actif sur un pays : multiplicateur des flux CONVERTIS de ce pays tant que moisFin > mois courant. */
+export interface ChocChangeActif {
+  pays: CodePays
+  facteur: number
+  moisFin: MoisDeJeu
+}
+
+/** Embargo / sanctions export actifs sur un pays : les flux avec ce pays sont suspendus tant que moisFin > mois courant. */
+export interface EmbargoActif {
+  pays: CodePays
+  moisFin: MoisDeJeu
+}
+
+/**
+ * Extension acte V de l'état de partie — champs OPTIONNELS, JSON purs (compat sauvegardes
+ * P2-P5). Ce sont des SIGNAUX posés par les événements et consommés par l'intégrateur P6
+ * (turnResolver / module international) ; sans intégrateur, seules les alertes sont visibles.
+ */
+export interface ExtensionEtatActe5 {
+  /** Une OPA hostile est lancée sur le capital — l'issue (défense, surenchère, perte de contrôle) se joue au lot P6. */
+  opaHostileEnCours?: boolean
+  /** Le conseil d'administration exige la publication d'un avertissement sur résultats au marché. */
+  profitWarningExige?: boolean
+  /** Contrôle de l'imposition minimale mondiale (Pilier 2) engagé — le top-up est calculé par le moteur P6 (INTL_2026). */
+  controlePilier2?: boolean
+  /** Contrôle des prix de transfert engagé — réintégrations et pénalités calculées par le moteur P6 (INTL_2026). */
+  controlePrixTransfert?: boolean
+  /** Chocs de change actifs — un nouveau choc sur le MÊME pays remplace le précédent (design), les pays coexistent. */
+  chocsChange?: ChocChangeActif[]
+  /** Embargos / sanctions export actifs — même règle de remplacement par pays. */
+  embargos?: EmbargoActif[]
+}
+
+export type EtatEvenements = EtatPartie & ExtensionEtatActe3 & ExtensionEtatActe4 & ExtensionEtatActe5
 
 export type EffetEvenement =
   | { type: 'TRESO_DELTA'; montant: number }
@@ -89,6 +127,13 @@ export type EffetEvenement =
   | { type: 'GAP_ACTIVEE'; passifPct: number }
   | { type: 'BRIS_COVENANT_TEST' }
   | { type: 'GUERRE_DES_PRIX'; facteurPrixConcurrents: number; moisDuree: number }
+  // ————— Effets acte V (P8 amorce — signaux consommés par l'intégrateur P6) —————
+  | { type: 'OPA_HOSTILE_LANCEE' }
+  | { type: 'PROFIT_WARNING_EXIGE' }
+  | { type: 'CONTROLE_PILIER2' }
+  | { type: 'CONTROLE_PRIX_TRANSFERT' }
+  | { type: 'CHOC_CHANGE'; pays: CodePays; facteur: number; moisDuree: number }
+  | { type: 'EMBARGO_PAYS'; pays: CodePays; moisDuree: number }
 
 export interface ChoixEvenement {
   libelle: string
@@ -111,6 +156,8 @@ export interface EvenementDef {
     effectifMin?: number
     /** L'événement exige un GROUPE constitué (holding/filiales) — filtré par le paramètre `groupe` du tirage (acte IV). */
     groupeRequis?: boolean
+    /** L'événement exige au moins une filiale HORS de France — filtré par `filialesEtrangeres` du tirage (acte V). */
+    filialesEtrangeresRequises?: boolean
   }
   poids: number
   unique: boolean
@@ -150,16 +197,22 @@ function cleMoisCourant(etat: EtatPartie): string {
   return `${etat.meta.annee}-${String(etat.meta.moisCalendaire).padStart(2, '0')}`
 }
 
+// Code du pays domestique (convention du projet, pas une valeur légale) : une filiale sans
+// pays renseigné ou domiciliée en France ne compte pas comme filiale ÉTRANGÈRE.
+const PAYS_DOMESTIQUE = 'FR'
+
 /**
- * Acte dérivé de l'effectif (approximation P2, fallback P4/P5 — l'acte RÉEL de la partie vient
+ * Acte dérivé de l'effectif (approximation P2, fallback P4-P6 — l'acte RÉEL de la partie vient
  * de sim/acte.ts et se passe en paramètre) : < seuilEffectifActe2 → acte 1 ;
- * < seuilEffectifActe3 → acte 2 ; < seuilEffectifActe4 → acte 3 ; sinon acte 4.
+ * < seuilEffectifActe3 → acte 2 ; < seuilEffectifActe4 → acte 3 ;
+ * < seuilEffectifActe5 → acte 4 ; sinon acte 5.
  */
 function acteDeriveDeLEffectif(effectif: number): number {
   if (effectif < TIRAGE_EVENEMENTS.seuilEffectifActe2) return 1
   if (effectif < TIRAGE_EVENEMENTS.seuilEffectifActe3) return 2
   if (effectif < TIRAGE_EVENEMENTS.seuilEffectifActe4) return 3
-  return 4
+  if (effectif < TIRAGE_EVENEMENTS.seuilEffectifActe5) return 4
+  return 5
 }
 
 // ————————————————————————————————— Tirage —————————————————————————————————
@@ -188,6 +241,9 @@ function tiragePondere(pool: EvenementDef[], rng: Rng, multPoidsNegatifs: number
  * `groupe` (optionnel, P5) : la partie a un groupe constitué (holding/filiales) — filtre le
  * tag `groupeRequis`. À défaut, dérivé de l'état (`filiales` non vide) ; l'intégrateur P5
  * passe la valeur RÉELLE.
+ * `filialesEtrangeres` (optionnel, P8/P6) : la partie a au moins une filiale hors de France —
+ * filtre le tag `filialesEtrangeresRequises`. À défaut, dérivé de l'état (une filiale dont le
+ * champ optionnel `pays` diffère du pays domestique) ; l'intégrateur P6 passe la valeur RÉELLE.
  */
 export function tirerEvenements(input: {
   etat: EtatPartie
@@ -197,16 +253,24 @@ export function tirerEvenements(input: {
   effectif?: number
   acte?: number
   groupe?: boolean
+  filialesEtrangeres?: boolean
 }): EvenementDef[] {
   const { etat, defs, rng, multPoidsNegatifs } = input
   const effectif = input.effectif ?? etat.salaries.length
   const acte = input.acte ?? acteDeriveDeLEffectif(effectif)
   const groupe = input.groupe ?? (((etat as EtatEvenements).filiales?.length ?? 0) > 0)
+  const filialesEtrangeres =
+    input.filialesEtrangeres ??
+    ((etat as EtatEvenements).filiales?.some(
+      (filiale) => filiale.pays !== undefined && filiale.pays !== PAYS_DOMESTIQUE,
+    ) ??
+      false)
   const cleMois = cleMoisCourant(etat)
 
   const eligibles = defs.filter((def) => {
     if (!def.tags.actes.includes(acte)) return false
     if (def.tags.groupeRequis === true && !groupe) return false
+    if (def.tags.filialesEtrangeresRequises === true && !filialesEtrangeres) return false
     if (def.tags.archetypes !== undefined && !def.tags.archetypes.includes(etat.entreprise.archetypeId)) return false
     if (def.tags.scoreLegaliteMax !== undefined && etat.scoreLegalite > def.tags.scoreLegaliteMax) return false
     if (def.tags.regimesTVA !== undefined && !def.tags.regimesTVA.includes(etat.entreprise.regimeTVA)) return false
@@ -475,6 +539,63 @@ export function appliquerEffets(input: {
         }
         break
       }
+      case 'OPA_HOSTILE_LANCEE': {
+        // Signal pur : l'issue de l'OPA (défense, surenchère, perte de contrôle) se joue dans
+        // le moteur au lot P6. L'alerte garantit un retour joueur même sans intégrateur.
+        etat.opaHostileEnCours = true
+        alertes.push(
+          'Une offre publique d’acquisition HOSTILE est déposée sur votre capital : le seuil de dépôt obligatoire est franchi. Le conseil d’administration siège désormais en continu — l’issue se jouera dans les prochains tours.',
+        )
+        break
+      }
+      case 'PROFIT_WARNING_EXIGE': {
+        etat.profitWarningExige = true
+        alertes.push(
+          'Le conseil d’administration exige la publication d’un avertissement sur résultats : l’information devra être communiquée au marché dans les délais et les formes prescrits.',
+        )
+        break
+      }
+      case 'CONTROLE_PILIER2': {
+        // Signal pur : le calcul de l'impôt complémentaire (top-up sur le TEI minimal de
+        // INTL_2026.pilier2) appartient au moteur P6, juridiction par juridiction.
+        etat.controlePilier2 = true
+        alertes.push(
+          'Contrôle au titre de l’imposition minimale mondiale (Pilier 2) : le taux effectif d’imposition de chacune de vos juridictions sera examiné, et tout écart donnera lieu à impôt complémentaire.',
+        )
+        break
+      }
+      case 'CONTROLE_PRIX_TRANSFERT': {
+        // Signal pur : les réintégrations (bornes de pleine concurrence INTL_2026.prixTransfert)
+        // sont calculées par le moteur P6.
+        etat.controlePrixTransfert = true
+        alertes.push(
+          'Contrôle des prix de transfert engagé : la politique intragroupe sera confrontée aux comparables de pleine concurrence, flux par flux.',
+        )
+        break
+      }
+      case 'CHOC_CHANGE': {
+        // Design : un nouveau choc sur le MÊME pays remplace le précédent (pas de cumul) ;
+        // les chocs sur des pays différents coexistent. Le facteur s'applique aux flux
+        // convertis du pays — consommé par le module international P6 via facteurChocChange.
+        const chocs = (etat.chocsChange ?? []).filter((choc) => choc.pays !== effet.pays)
+        chocs.push({ pays: effet.pays, facteur: effet.facteur, moisFin: etat.meta.mois + effet.moisDuree })
+        etat.chocsChange = chocs
+        alertes.push(
+          `Choc de change — ${COUNTRIES_2026[effet.pays].nom} : les flux convertis de cette zone sont affectés pendant ${effet.moisDuree} mois.`,
+        )
+        break
+      }
+      case 'EMBARGO_PAYS': {
+        // Même règle de remplacement par pays. La suspension effective des flux export est
+        // appliquée par le module international P6 via embargoActif.
+        const embargos = (etat.embargos ?? []).filter((embargo) => embargo.pays !== effet.pays)
+        embargos.push({ pays: effet.pays, moisFin: etat.meta.mois + effet.moisDuree })
+        etat.embargos = embargos
+        alertes.push(
+          `Mesures restrictives — ${COUNTRIES_2026[effet.pays].nom} : les flux avec ce pays sont suspendus pendant ${effet.moisDuree} mois.`,
+        )
+        break
+      }
     }
   }
 
@@ -485,15 +606,45 @@ export function appliquerEffets(input: {
 
 /**
  * Retire les effets multiplicateurs arrivés à échéance (moisFin ≤ mois courant), guerre des
- * prix comprise. Pur — générique pour préserver les extensions d'état des appelants P4/P5.
+ * prix, chocs de change et embargos compris. Pur — générique pour préserver les extensions
+ * d'état des appelants P4-P6.
  */
 export function purgerEffetsExpires<T extends EtatPartie>(etat: T): T {
   const purge: T = { ...etat, effetsActifs: etat.effetsActifs.filter((effet) => effet.moisFin > etat.meta.mois) }
-  const guerre = (purge as EtatEvenements).guerreDesPrix
-  if (guerre !== undefined && guerre.moisFin <= etat.meta.mois) {
-    delete (purge as EtatEvenements).guerreDesPrix
+  const vue = purge as EtatEvenements
+  if (vue.guerreDesPrix !== undefined && vue.guerreDesPrix.moisFin <= etat.meta.mois) {
+    delete vue.guerreDesPrix
+  }
+  if (vue.chocsChange !== undefined) {
+    const chocsRestants = vue.chocsChange.filter((choc) => choc.moisFin > etat.meta.mois)
+    if (chocsRestants.length === 0) delete vue.chocsChange
+    else vue.chocsChange = chocsRestants
+  }
+  if (vue.embargos !== undefined) {
+    const embargosRestants = vue.embargos.filter((embargo) => embargo.moisFin > etat.meta.mois)
+    if (embargosRestants.length === 0) delete vue.embargos
+    else vue.embargos = embargosRestants
   }
   return purge
+}
+
+/**
+ * Facteur de choc de change actif pour un pays (1 si aucun choc en cours) — appliqué aux flux
+ * CONVERTIS de ce pays par le module international de l'intégrateur P6.
+ */
+export function facteurChocChange(etat: EtatPartie, pays: CodePays): number {
+  const chocs = (etat as EtatEvenements).chocsChange
+  const actif = chocs?.find((choc) => choc.pays === pays && choc.moisFin > etat.meta.mois)
+  return actif?.facteur ?? 1
+}
+
+/**
+ * Vrai si un embargo / des sanctions export sont actifs sur le pays — les flux avec ce pays
+ * sont suspendus par le module international de l'intégrateur P6.
+ */
+export function embargoActif(etat: EtatPartie, pays: CodePays): boolean {
+  const embargos = (etat as EtatEvenements).embargos
+  return embargos?.some((embargo) => embargo.pays === pays && embargo.moisFin > etat.meta.mois) ?? false
 }
 
 /**
