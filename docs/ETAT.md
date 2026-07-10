@@ -1,6 +1,6 @@
 # ÉTAT DU PROJET — KBIS : EMPIRE
 
-Dernière mise à jour : 2026-07-07 — P0 à P4 terminés, portes vertes (QA finale P4, acte III jouable vérifié).
+Dernière mise à jour : 2026-07-10 — P0 à P5 terminés, portes vertes (QA finale P5, acte IV jouable vérifié).
 
 ## Phases
 
@@ -9,7 +9,7 @@ Dernière mise à jour : 2026-07-07 — P0 à P4 terminés, portes vertes (QA fi
 - [x] **P2** Simulation actes I-II (marché, concurrents heuristiques, tréso/BFR, saves IndexedDB)
 - [x] **P3** Phase 0 + simulateur de statut + cockpit jouable (mode Sprint finissable)
 - [x] **P4** Acte III (seuils sociaux, participation, NAO, délégation, CAC, export UE)
-- [ ] P5 Acte IV (holding, intégration fiscale, M&A, LBO, consolidation)
+- [x] **P5** Acte IV (holding, intégration fiscale, M&A, LBO, consolidation)
 - [ ] P6 Acte V (9 pays, prix de transfert, change, Pilier 2, CBAM, IPO, worker)
 - [ ] P7 Couche IA (providers + 11 personas + garde-fous Zod)
 - [ ] P8 Contenu (200+ événements, codex, achievements, tutoriel) + DA + PWA
@@ -449,8 +449,122 @@ Dernière mise à jour : 2026-07-07 — P0 à P4 terminés, portes vertes (QA fi
   dans le turnResolver et le marché (lot d'intégration P5), `dialogues.ts` (≥ 30
   répliques/persona — P7 avec la couche IA), textes du codex (P8).
 
-## Prochaine étape : P5 (acte IV)
+### P5 — intégration acte IV dans la boucle mensuelle (lead-dev) — 2026-07-10
 
-Holding, intégration fiscale, M&A, LBO, consolidation. Rappels notés : anomalie
-d'équilibrage `marketplace-services` (P9), politique d'embauche du bot headless, worker
-Comlink + `/simulate` acte III (P6/P9), bump recharts fait en P3.
+- **turnResolver : les 5 chantiers WIP câblés** (tout gué sur groupe/LBO/procédure + forks rng
+  nommés `a4-*` — les runs actes I-III restent identiques à l'octet, vérifié) :
+  1. **Consolidation mensuelle** : `consoliderGroupe` à chaque clôture dès qu'un groupe existe
+     (mère `ID_MERE_CONSOLIDATION` + filiales mappées en `ComptesFiliale`, fees au CA/EBITDA de
+     la mère puis éliminés, dividendes neutralisés, minoritaires) → `rapport.consolidation`
+     (champ optionnel déjà typé) — agrégat de reporting, aucun flux.
+  2. **Covenant LBO** : `verifierCovenant` à chaque clôture (dette nette consolidée / EBITDA
+     annuel glissant via `ebitdaAnnuelConsolide`/`detteFinanciereMere` réintroduits) ; flag
+     `covenantTestForce` consommé (retour même dans les clous) ; bris → alerte + compteur ;
+     `demanderWaiver` → coût `brisDeCovenant` décaissé + compteur soldé ; 2 bris consécutifs
+     sans waiver → gameOver `PERTE_CONTROLE_FONDS` (FinDeRun l'affichait déjà).
+  3. **Pipeline M&A spontané** : fork `a4-pipeline`, proba 1/6, max 3 cibles vivantes,
+     `genererCible` avec EBITDA ∈ [0,2 ; 0,8] × EBITDA joueur (plancher 200 k€) ;
+     `cibleMASignalee` force la génération du mois (consommé même à pipeline plein).
+  4. **Option d'intégration fiscale** : opposable seulement avec ≥ 1 filiale ≥ 95 % ;
+     dividendes en QPFC 1 % tant que `optionIntegration` couvre l'exercice ; à la bascule
+     d'année, IS de groupe par `resultatEnsemble` (mère seule redevable, déficits imputés),
+     les filiales intégrées ne paient plus leur IS individuel — les autres le paient désormais
+     sur LEUR trésorerie (`resultatFiscalAnnee` cumulé par filiale, nouveau champ optionnel) ;
+     expiration à 5 exercices avec alerte. Au passage : les fees/QPFC rejoignent enfin le
+     résultat fiscal approché de la mère (cumulés mais jamais consommés jusqu'ici).
+  5. **Procédures collectives de la mère** : décision whitelistée `ouvrirProcedure` (acte IV,
+     en cessation) → `optionsDisponibles`/`sanctionDirigeantEncourue` (retard > 45 j : −5
+     légalité design) → `ouvrirRedressement` (observation seedée `a4-rj`, gel existant des
+     PENALITE conservé, LJ automatique suspendue pendant l'observation) ; au terme →
+     `resoudreRedressement` : PLAN_CONTINUATION → `planApurement` (échéances mensuelles type
+     AUTRE, décrément à l'émission), CESSION → abandon partiel de l'encours gelé,
+     LIQUIDATION → gameOver. Actes I-III : chemin assignation → LJ inchangé.
+- **state.ts** : `DecisionsMensuelles.ouvrirProcedure`, `EtatPartie.planApurement`,
+  `FilialeEtat.resultatFiscalAnnee` (optionnels), `ProcedureCollectiveEtat.observationMoisTotal`.
+- **Tests : 889 verts (+35, `tests/engine/sim/acte4.test.ts`)** — garde-fou actes I-III (12
+  mois : zéro champ acte IV, zéro consolidation), conso (CA consolidé exact, dette nette photo
+  de clôture, minoritaires, exclusion ≤ 50 %, invariance aux fees), covenant (1er bris, perte
+  de contrôle, waiver 1 % de la dette à ratio ∞, reset, flag consommé), pipeline (plafond 3,
+  flag forcé/consommé/plein, bornes d'EBITDA recalculées), intégration fiscale (refus sans
+  filiale, QPFC 1 vs 5 % à 4 % près sur même seed, IS d'ensemble avec déficit imputé, IS
+  individuel des filiales hors option, dernier exercice couvert puis expiration), procédures
+  (fenêtre 45 j + sanction, observation bornée légale, gel sans majoration + LJ suspendue,
+  plan → échéancier exact 5 M€, liquidation, cession → abandon), scénario intégré 8 tours
+  (holding → cible → DD → offre LBO → fees/dividende → bris forcé → waiver → conso), avec
+  réconciliation tréso EXACTE et déterminisme octet à octet (R6). Typecheck, audit-legal
+  verts ; goldens intouchés.
+- **LIMITES.md** : section « Intégration acte IV dans la boucle mensuelle (P5) » (EBITDA
+  consolidé approché, waiver hors échéancier, cibles sans péremption, IS filiale comptant,
+  pmeEligible du groupe, RJ seule voie jouable, plan sur l'encours réel…).
+
+### P5 — revue fiscale acte IV : correctifs moteur (lead-dev) — 2026-07-10
+
+- **4 findings de la revue fiscale traités** (`src/engine/sim/turnResolver.ts`,
+  `src/engine/group/holding.ts`) — goldens intouchés, actes I-III identiques à l'octet
+  (tout gué sur `groupe`/`acquisitions`, forks rng nommés) :
+  1. **Exercice fiscal des filiales réaligné sur l'année civile** : le flux mensuel
+     (EBITDA tiré − fees) n'est plus cumulé en phase décisions mais à la CLÔTURE, après la
+     bascule d'année, via la map `fluxFiliales` — symétrie avec les produits de groupe de la
+     mère ; sous intégration, la charge de fees de janvier et son produit miroir tombent dans
+     le même exercice (neutralité de l'ensemble restaurée).
+  2. **Contrôle des management fees enfin tiré** : fork annuel `a4-fees-controle` à la bascule
+     contre `risqueRedressementFees` — en cas de redressement, la fraction excédant 1,5× le
+     prix de marché (seuil exporté `FEES_RATIO_PRIX_MARCHE_MAX`) est réintégrée au résultat de
+     l'exercice clos de la filiale, majoration « manquement délibéré » (A9) assise sur le
+     rappel d'IS et décaissée sur la trésorerie de la filiale.
+  3. **GAP événementielle branchée** : `passifRevelePct` (effet `GAP_ACTIVEE`) consommé à la
+     clôture — passif décaissé chez la mère, indemnisation `activerGarantieActifPassif`
+     (fenêtre 12-36 mois, plafond du protocole), perte sèche hors fenêtre.
+  4. **150-0 B ter** : constat documenté (pas de code) — aucune cession de titres jouable en
+     P5, report perpétuel de fait = comportement légal sans cession ; entrée LIMITES.md
+     explicite (R8), déchéance + PFU renvoyés au lot qui câblera la décision de cession.
+- **Tests : 917 verts (+8, `tests/engine/sim/acte4.test.ts` → 43)** — bascule d'année (IS
+  individuel sur l'exercice clos seul, EBITDA de janvier au nouvel exercice ; neutralité
+  intégration avec fees de janvier), GAP (fenêtre + indemnisation intégrale, plafond du
+  protocole, hors fenêtre = perte sèche, flag consommé une seule fois), contrôle des fees
+  (redressement seed 77 : réintégration + majoration exactes ; contrôle non tiré seed 4242 ;
+  fees au prix de marché jamais redressés). Typecheck, audit-legal verts.
+- **LIMITES.md** : section « Intégration acte IV » enrichie (exercice des filiales à la
+  clôture, contrôle des fees — annualisation du forfait courant, rappel approché, intérêts
+  non modélisés —, GAP événementielle, report 150-0 B ter perpétuel de fait).
+
+### P5 — intégration acte IV + QA finale — 2026-07-10
+
+- **Suite complète : 928 verts / 0 rouge** (72 fichiers) ; typecheck, audit-legal et build
+  verts (4 portes). Aucun bug moteur détecté sur les livraisons P5 — zéro correctif
+  `src/engine` ; goldens T14-T18 intouchés.
+- **Critère de sortie « ACTE IV JOUABLE » vérifié** : nouveau
+  `tests/integration/acte4.test.ts` (+11 tests), piloté UNIQUEMENT via
+  `useGameStore.getState()` — partie EMPIRE (saas-b2b, seed 4242) montée à l'acte III
+  (60 ETP en pools) puis hissée en acte IV par `creerHolding` (PV en report 150-0 B ter,
+  immatriculation décaissée), 10 clôtures : cible signalée (flag `cibleMASignalee` posé via
+  l'état, consommé) → due diligence à 1,5 % du prix → offre au prix demandé financée par LBO
+  levier 4 (dette senior tirée, closing décaissé, filiale au groupe) → management fees +
+  dividende remonté (produits réintégrés) → consolidation présente aux 10 rapports (filiale au
+  périmètre dès le closing, minoritaires 0 à 100 %) → bris de covenant (dette senior portée à
+  500 M€ VIA L'ÉTAT — convention de test) → waiver (coût 0,5-1 % de la dette décaissé,
+  compteur soldé, la partie continue) → 2 bris consécutifs sans waiver →
+  `PERTE_CONTROLE_FONDS` et écran FIN avec la bonne cause. Réconciliation tréso EXACTE et
+  chaînée sur les 10 tours (aucun patch de trésorerie en cours de run), zéro NaN/Infinity
+  (état + rapports), déterminisme octet à octet (2 runs, R6 à travers le store).
+- **UI acte IV constatée livrée** (lot da-ui parallèle, sans delta propre) : 6 composants
+  (`CreationHolding`, `HoldingFiliales`, `PipelineMA`, `CovenantLBO`, `ConsolidationVue`,
+  `BanniereProcedure`) + `tests/ui/acte4.test.tsx` (20 verts). Revue R1/R2 : zéro littéral
+  légal (art. 150-0 B ter cité en texte, seuils lus de `GROWTH_2026`), zéro calcul fiscal
+  côté UI ; 3 constantes de design/duplications d'affichage documentées dans LIMITES.md
+  (section « UI acte IV »).
+- **Couverture moteur : 96,55 % lignes / 100 % fonctions** (`src/engine/`, turnResolver
+  91,85 %) — seuil ≥ 90 % tenu (mesure @vitest/coverage-v8 à la volée, non ajouté aux deps).
+- **R6/hygiène re-vérifiés** : zéro `Math.random`/`Date.now` dans `src/engine` + `src/data`
+  (hors commentaires d'interdiction) ; zéro TODO/FIXME/lorem/« P5 WIP » dans `src/` et
+  `scripts/` (turnResolver compris).
+- **LIMITES.md** : périmètre du test « ACTE IV JOUABLE » (matelas de trésorerie de test,
+  dette patchée) + section « UI acte IV (P5) » ajoutés.
+
+## Prochaine étape : P6
+
+Reste noté au passage de P5 : anomalie d'équilibrage `marketplace-services` (P9), politique
+d'embauche du bot headless, worker Comlink + `/simulate` actes III-IV (P6/P9), décision de
+cession des titres apportés (déchéance 150-0 B ter — lot cession ou P6), bump recharts fait
+en P3. Nouveaux docs de conception présents dans l'arbre : `docs/PEDAGOGIE.md` (règle R-P
+ajoutée à CLAUDE.md) et `docs/GUICHET-REEL.md` — à intégrer au séquencement P6+.

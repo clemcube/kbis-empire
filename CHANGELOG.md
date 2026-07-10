@@ -1,5 +1,34 @@
 # CHANGELOG — KBIS : EMPIRE
 
+## [0.5.0] — 2026-07-10 — P5 : acte IV « Le Groupe » (holding, M&A, LBO)
+
+- **Régimes fiscaux de groupe** : mère-fille (QPFC 5 % — golden T14), intégration fiscale
+  (≥ 95 %, QPFC 1 %, IS sur le résultat d'ensemble avec déficits imputés — golden T15, option
+  5 exercices non tacite), apport-cession 150-0 B ter (PV en report), pacte Dutreil,
+  management fees (acte anormal de gestion, contrôle annuel seedé avec réintégration +
+  majoration).
+- **M&A** : pipeline de cibles seedé (proba mensuelle, plafond 3, flag d'événement
+  CIBLE_MA_SURGIT), valorisation par multiples sectoriels, due diligence à fiabilité modulée
+  par le budget (squelettes révélés purgés dans la négociation), offre/earn-out, garantie
+  d'actif-passif (fenêtre légale 12-36 mois, plafond du protocole), contrôle des
+  concentrations (seuils français).
+- **LBO** : dette senior structurée sur l'EBITDA de la cible (golden T17-T18), levier clampé
+  aux bornes de marché, covenant dette nette/EBITDA testé à chaque clôture, waiver payant —
+  2 bris consécutifs sans waiver = PERTE_CONTROLE_FONDS (nouveau game over).
+- **Consolidation mensuelle** (reporting) : intégration globale > 50 %, éliminations
+  intragroupes, intérêts minoritaires — au rapport dès qu'un groupe existe.
+- **Procédures collectives** : dépôt de bilan jouable en acte IV (RJ : observation seedée
+  dans la fourchette légale, dettes gelées, sanction > 45 j) → plan de continuation /
+  cession avec abandon partiel / liquidation.
+- **Événements acte IV** (+27, pool 130) : banquier d'affaires, GAP activée, bris de covenant,
+  guerre des prix, fraude de filiale, audit fiscal de groupe, reprise à la barre…
+- **UI acte IV** : onglet Groupe (holding & filiales, pipeline M&A, covenant LBO,
+  consolidation), création de holding dans l'onglet Direction, bannière de procédure
+  collective (dépôt de bilan).
+- **928 tests verts** (golden T1-T18), acte IV jouable prouvé de bout en bout via le store
+  (holding → cible → DD → LBO → fees/dividende → conso → bris → waiver → perte de contrôle),
+  couverture moteur 96,55 %.
+
 ## [0.4.0] — 2026-07-07 — P4 : acte III « L'Usine » (50-249 salariés)
 
 - **Participation obligatoire** : formule légale RSP = ½ × (B − 5 % C) × (S/VA) telle quelle

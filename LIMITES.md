@@ -524,6 +524,117 @@ On simplifie le **périmètre**, jamais les **valeurs** légales connues.
   (`TRESO_DELTA_PCT_CA_ANNUEL` 0,4 % du CA) — le régime réel (QPFC 1 %, résultat d'ensemble)
   est calculé par `engine/group` quand l'intégrateur branche l'option.
 
+## Intégration acte IV dans la boucle mensuelle (P5 — turnResolver)
+
+- **Guard global** : TOUTE la mécanique acte IV (pipeline, covenant, IS de groupe, procédures,
+  consolidation) est guée sur l'existence du groupe/LBO/procédure et sur des forks rng NOMMÉS
+  (`a4-pipeline`, `a4-rj`…) — les runs des actes I-III restent identiques à l'octet
+  (aucun champ posé, aucun tirage consommé), vérifié par `tests/engine/sim/acte4.test.ts`.
+- **EBITDA annuel consolidé approché** (`ebitdaAnnuelConsolide`) : EBITDA approché de la mère
+  (`ebitdaAnnuelApproche`) + EBITDA MOYEN annualisé des filiales (pas les tirages du mois) ;
+  les management fees n'y sont pas ajoutés (ils s'élimineraient en consolidation). Sert au
+  covenant, au pipeline M&A et au jugement des procédures — jamais au fiscal (`// APPROX`).
+- **Covenant LBO** : dette nette = prêts de la mère + dette senior LBO + dettes financières
+  des filiales − (trésorerie mère + trésoreries filiales) ; testé à CHAQUE clôture tant que la
+  dette senior court (le flag `covenantTestForce` ne fait qu'ajouter un retour narratif quand
+  le ratio est dans les clous, et il est consommé même sans LBO — no-op). Le ratio n'est
+  JAMAIS persisté (Infinity non sérialisable) : seuls `brisConsecutifs`/`waiversUtilises`
+  vivent dans l'état. Le waiver est décaissé comptant HORS échéancier (il peut creuser le
+  découvert) ; perte de contrôle au 2e bris consécutif sans waiver
+  (`BRIS_CONSECUTIFS_PERTE_CONTROLE`, design).
+- **Pipeline M&A spontané** : proba mensuelle 1/6, plafond 3 dossiers vivants, pas de
+  péremption des cibles (elles restent à l'étude jusqu'à l'offre) — design. EBITDA de la
+  cible = fraction seedée [0,2 ; 0,8] de l'EBITDA annuel approché du joueur, plancher 200 k€ ;
+  `cibleMASignalee` force la génération du mois et est consommé même à pipeline plein
+  (le dossier est alors perdu, avec une alerte).
+- **Consolidation mensuelle** : agrégat de REPORTING (`rapport.consolidation`), aucun flux.
+  EBITDA mensuel de la mère approché (CA facturé − coûts variables − marketing − structure) ;
+  résultat net mère ≈ EBITDA + dividendes reçus − intérêts d'emprunt (pas d'IS mensuel) ;
+  résultat net filiale ≈ EBITDA tiré du mois (modèle à flux uniques : la charge des fees vit
+  chez la mère en produit) ; une filiale acquise dans le mois entre au périmètre avec des flux
+  nuls (ses agrégats démarrent au tour suivant) — `// APPROX`.
+- **Résultat fiscal de la mère** : les management fees encaissés et la QPFC des dividendes
+  remontés rejoignent le résultat fiscal approché à la clôture (après la bascule d'année :
+  les produits de janvier n'entrent pas dans l'exercice qui se ferme).
+- **Résultat fiscal des filiales** (`resultatFiscalAnnee`, `// APPROX`) : Σ (EBITDA tiré −
+  fees versés) sur l'année civile, cumulé À LA CLÔTURE après la bascule d'année — même
+  convention que les produits de groupe de la mère : les flux de janvier ouvrent le nouvel
+  exercice, l'exercice d'une filiale couvre donc janvier → décembre sans décalage (sous
+  intégration, la charge de fees et son produit miroir chez la mère tombent dans le même
+  exercice). Hors périmètre intégré, l'IS individuel de la filiale est décaissé COMPTANT à la
+  bascule sur SA trésorerie (pas d'acomptes, aucune ligne au rapport de la mère, la trésorerie
+  de la filiale peut passer négative) ; taux réduit PME refusé (capital détenu par une
+  personne morale).
+- **Contrôle des management fees** : tirage annuel seedé à la bascule d'année (fork
+  `a4-fees-controle`) contre le DERNIER risque évalué par `managementFees` (`// APPROX` —
+  celui du mois de janvier, pas une moyenne de l'exercice). En cas de redressement, seule la
+  fraction des fees excédant 1,5× le prix de marché (fees et prix de marché ANNUALISÉS depuis
+  le forfait mensuel courant, `// APPROX`) est réintégrée au résultat de l'exercice clos de la
+  filiale — le produit reste imposé chez la mère (double imposition = la sanction). La
+  majoration « manquement délibéré » (`LEGAL_FR_2026.controles.majorations`) est assise sur un
+  rappel d'IS approché au régime individuel de la filiale (taux plein, même sous intégration)
+  et décaissée comptant sur SA trésorerie ; les intérêts de retard ne sont pas modélisés.
+  Les causes « absence de convention » et « prestations fictives » restent inatteignables
+  (conventions écrites et prestations réelles codées vraies pour le joueur).
+- **GAP événementielle** (`GAP_ACTIVEE` / `gap-passif-revele`) : le flag `passifRevelePct`
+  est consommé à la clôture — passif = fraction × prix d'acquisition du protocole, avancé par
+  la MÈRE (comme les squelettes), indemnisation via `activerGarantieActifPassif` (fenêtre
+  12-36 mois depuis le closing, plafond du protocole), hors fenêtre perte sèche. Filiale sans
+  protocole (reprise à la barre, filiale sortie) : flag consommé sans flux (`// APPROX`).
+- **150-0 B ter — report perpétuel de fait** : aucune décision de cession des titres apportés
+  (ni d'une filiale) n'est jouable en P5 — `verifierReport150OBTer` n'est PAS branché dans le
+  turnResolver et la PV en report (`plusValueEnReport`) ne devient jamais imposable. En
+  l'absence de cession, le maintien indéfini du report est le comportement légal ; la
+  déchéance (cession < 3 ans sans réinvestissement ≥ 60 % sous 2 ans) et l'imposition PFU de
+  la PV déchue seront câblées avec la décision de cession (lot cession/UI acte IV ou P6).
+- **Intégration fiscale** : option exerçable seulement si ≥ 1 filiale ≥ 95 % existe AU MOMENT
+  de l'option (opter le tour même du closing est impossible — l'ordre des décisions place
+  l'option avant l'offre) ; le périmètre intégré est réapprécié à chaque clôture d'exercice ;
+  l'IS de groupe passe par `resultatEnsemble` avec `pmeEligible: true` (même convention que
+  l'IS individuel de la mère, P2) ; l'option expire au terme des 5 exercices (non tacite) et
+  se désactive à la bascule suivante avec alerte — le dernier exercice couvert garde le régime.
+  Le déficit d'ensemble résiduel n'est PAS reporté en avant (comme le résultat mère négatif
+  en P2 : IS nul, pas de carry-forward).
+- **Procédures collectives (acte IV)** : seule la voie « cessation → redressement judiciaire »
+  est jouable (`ouvrirProcedure`) — mandat ad hoc, conciliation et sauvegarde restent hors
+  périmètre (proposés par `optionsDisponibles` mais sans décision câblée). L'ancienneté de la
+  cessation se compte en mois de jeu × 30 jours ; la déclaration au-delà des 45 jours légaux
+  coûte `SANCTION_LEGALITE_DECLARATION_TARDIVE` (5 pts, design). Pendant l'observation, seules
+  les échéances PENALITE sont gelées (prêts, LBO et paie continuent) et la liquidation
+  AUTOMATIQUE est suspendue (le tribunal a la main) — actes I-III inchangés.
+- **Jugement du RJ** : EBITDA soumis au tribunal = consolidé approché (le groupe paie pour la
+  mère, design) ; dette à juger = encours de pénalités gelées AU jugement (impayés
+  d'observation compris). Le désendettement fictif de l'observation (`resoudreRedressement`)
+  ne joue que sur la DÉCISION : le plan de continuation apure l'encours gelé RÉEL en
+  mensualités constantes (type AUTRE, décrémentées à l'émission comme l'earn-out — une
+  mensualité impayée repart dans les impayés reportés) ; la cession abandonne
+  `abandonCreancesPct` de chaque ligne, le solde redevient exigible. Dans les deux issues
+  non fatales, la cessation est réinitialisée (elle se ré-enclenche au tour même si la
+  situation reste insoutenable).
+- **Test « ACTE IV JOUABLE »** (`tests/integration/acte4.test.ts`) : la trajectoire de
+  référence (saas-b2b, seed 4242, 60 ETP puis holding) joue avec un matelas de trésorerie de
+  TEST (30 M€), pose le flag `cibleMASignalee` via l'état (même convention que l'événement
+  `banquier-affaires-cible`) et force le bris de covenant en portant la dette senior à 500 M€
+  VIA L'ÉTAT (la trésorerie n'est jamais patchée en cours de run : la réconciliation reste
+  chaînée sur les 10 tours) — il valide la MÉCANIQUE de l'acte IV (holding, M&A/LBO, conso,
+  covenant/waiver, perte de contrôle, déterminisme), pas l'équilibrage économique (P9).
+
+## UI acte IV (P5 — src/ui/cockpit/ : onglet Groupe, création de holding, procédure)
+
+- **Jauge de covenant** (`CovenantLBO.tsx`) : seuils de teinte (vert < 80 % du seuil, jaune
+  < 100 %, rouge au-delà) = présentation pure (design UI) ; un ratio infini est affiché « ∞ »
+  et borné à l'échelle de la jauge — le ratio lui-même vient du moteur et n'est jamais
+  persisté.
+- **Plafond d'earn-out affiché** (`PipelineMA.tsx`) : 50 % du prix, dupliqué pour brider la
+  saisie — aligné sur le clamp moteur de `negocierAcquisition` (au-delà, le moteur rognerait
+  de toute façon).
+- **Ancienneté de cessation affichée** (`BanniereProcedure.tsx`) : convention de jeu
+  30 jours/mois dupliquée pour l'AFFICHAGE du compte à rebours des 45 jours (comme le délai
+  NAO) — la sanction réelle est calculée par le moteur.
+- **Parapheur** : comme en acte III, les décisions d'acte IV (créer la holding, due diligence,
+  offre/LBO, fees, dividende, waiver, dépôt de bilan) s'empilent en local et partent fusionnées
+  à la clôture — rien n'est signé avant FIN DU MOIS (R2).
+
 ## Périmètre
 
 - Année légale figée : 2026 (pas d'évolution des barèmes en cours de partie, sauf trajectoires

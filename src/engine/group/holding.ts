@@ -125,6 +125,10 @@ const FEES_DESIGN = {
   risquePrestationsFictives: 0.9, // design — prestations fictives, acte anormal caractérisé
 } as const
 
+/** Seuil de surfacturation des management fees (DESIGN, aligné sur `managementFees`) —
+ * exporté pour que l'intégrateur réintègre la fraction EXCÉDENTAIRE en cas de redressement. */
+export const FEES_RATIO_PRIX_MARCHE_MAX = FEES_DESIGN.ratioPrixMarcheMax
+
 /**
  * Déductibilité des management fees facturés par la holding : exige une convention écrite,
  * des prestations réelles et un prix de marché (GROWTH_2026.holdings.managementFees.exigences).

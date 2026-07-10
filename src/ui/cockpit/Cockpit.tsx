@@ -2,16 +2,20 @@
 // rapport du mois, échéancier, relevé de trésorerie, panneau des décisions et bouton
 // « FIN DU MOIS ». Mobile-first : une colonne ≤ 640 px, trois zones en desktop.
 // Dès l'acte III (acteCourant ≥ 3), un onglet « Direction » s'ouvre : organigramme,
-// politiques de délégation, dialogue NAO et table de capitalisation. Les décisions de
-// direction s'empilent dans un PARAPHEUR local et partent avec la clôture du mois.
+// politiques de délégation, dialogue NAO et table de capitalisation. Dès qu'un GROUPE existe
+// (etat.groupe), un onglet « Groupe » s'ajoute : holding & filiales, pipeline M&A, dette LBO,
+// consolidation et bannière de procédure collective. Les décisions de direction et de groupe
+// s'empilent dans un PARAPHEUR local et partent avec la clôture du mois.
 // Toute donnée affichée vient de l'état ou des fonctions PURES du moteur (projectionTreso,
-// echeancesDuMois, calculerBFR, acteCourant…) — l'UI n'invente ni ne recalcule rien (R1/R2).
+// echeancesDuMois, calculerBFR, acteCourant, ratioDetteNetteEbitda…) — l'UI n'invente ni ne
+// recalcule rien (R1/R2).
 
 import { useState } from 'react'
 import { ARCHETYPES } from '../../data/archetypes'
 import { capTableInitiale } from '../../engine/finance/equity'
 import { calculerBFR, projectionTreso } from '../../engine/finance/bfr'
 import { echeancesDuMois } from '../../engine/finance/cashflow'
+import { ratioDetteNetteEbitda } from '../../engine/finance/consolidation'
 import type { Politiques } from '../../engine/org/policies'
 import { acteCourant, effectifTotal } from '../../engine/sim/acte'
 import type { DecisionsMensuelles, EtatPartie } from '../../engine/sim/state'
@@ -19,12 +23,18 @@ import { useGameStore } from '../../store/gameStore'
 import { GestionSauvegardes } from '../ecrans/GestionSauvegardes'
 import { BandeauKPI } from './BandeauKPI'
 import { Bannette } from './Bannette'
+import { BanniereProcedure } from './BanniereProcedure'
 import { CapTableVue } from './CapTableVue'
+import { ConsolidationVue } from './ConsolidationVue'
+import { CovenantLBO } from './CovenantLBO'
+import { CreationHolding } from './CreationHolding'
 import { DialogueNAO } from './DialogueNAO'
 import { Echeancier } from './Echeancier'
 import { GraphiqueTreso } from './GraphiqueTreso'
+import { HoldingFiliales } from './HoldingFiliales'
 import { Organigramme, LIBELLES_POSTES } from './Organigramme'
 import { PanneauDecisions } from './PanneauDecisions'
+import { PipelineMA } from './PipelineMA'
 import { PolitiquesDelegation } from './PolitiquesDelegation'
 import { RapportDuMois } from './RapportDuMois'
 import { FORMAT_EURO, pourcentage } from './formats'
@@ -40,12 +50,25 @@ const CLIMAT_SOCIAL_DEFAUT_AFFICHAGE = 70
 /** Part de CA marketing proposée par défaut dans le volet politiques (design UI). */
 const MARKETING_PCT_DEFAUT = 0.05
 
-type Onglet = 'GUICHET' | 'DIRECTION'
+type Onglet = 'GUICHET' | 'DIRECTION' | 'GROUPE'
 
-/** Le parapheur de direction : les décisions d'acte III en attente de la clôture du mois. */
+/** Le parapheur de direction : les décisions d'actes III-IV en attente de la clôture du mois. */
 type DecisionsDirection = Pick<
   DecisionsMensuelles,
-  'embaucheDirecteur' | 'politiques' | 'delegationActive' | 'propositionNAO' | 'leveeDeFonds'
+  | 'embaucheDirecteur'
+  | 'politiques'
+  | 'delegationActive'
+  | 'propositionNAO'
+  | 'leveeDeFonds'
+  | 'creerHolding'
+  | 'opterIntegrationFiscale'
+  | 'verserManagementFees'
+  | 'remonterDividende'
+  | 'lancerDueDiligence'
+  | 'faireOffre'
+  | 'monterLBO'
+  | 'demanderWaiver'
+  | 'ouvrirProcedure'
 >
 
 /** Défauts d'affichage du volet politiques quand l'état n'en porte pas encore (design UI). */
@@ -58,8 +81,13 @@ function politiquesParDefaut(etat: EtatPartie): Politiques {
   }
 }
 
-/** Récapitulatif du parapheur — libellés de présentation des décisions en attente. */
-function lignesParapheur(direction: DecisionsDirection): string[] {
+/** Récapitulatif du parapheur — libellés de présentation des décisions en attente.
+ *  L'état ne sert qu'à résoudre les NOMS des filiales et cibles (pure présentation). */
+function lignesParapheur(direction: DecisionsDirection, etat: EtatPartie): string[] {
+  const nomFiliale = (id: string): string =>
+    etat.groupe?.filiales.find((f) => f.id === id)?.nom ?? id
+  const nomCible = (id: string): string => etat.ciblesMA?.find((c) => c.id === id)?.nom ?? id
+
   const lignes: string[] = []
   if (direction.embaucheDirecteur !== undefined) {
     lignes.push(`Recrutement — ${LIBELLES_POSTES[direction.embaucheDirecteur.poste]}`)
@@ -77,6 +105,50 @@ function lignesParapheur(direction: DecisionsDirection): string[] {
   }
   if (direction.leveeDeFonds !== undefined) {
     lignes.push(`Levée de fonds — ${FORMAT_EURO.format(direction.leveeDeFonds.montant)}`)
+  }
+  if (direction.creerHolding === true) {
+    lignes.push('Constitution de la holding — apport-cession (art. 150-0 B ter)')
+  }
+  if (direction.opterIntegrationFiscale === true) {
+    lignes.push("Option pour l'intégration fiscale — engagement de 5 exercices")
+  }
+  if (direction.verserManagementFees !== undefined) {
+    lignes.push(
+      `Management fees — ${FORMAT_EURO.format(direction.verserManagementFees.montant)}/mois ` +
+        `(${nomFiliale(direction.verserManagementFees.filialeId)})`,
+    )
+  }
+  if (direction.remonterDividende !== undefined) {
+    lignes.push(
+      `Dividende à remonter — ${FORMAT_EURO.format(direction.remonterDividende.montant)} ` +
+        `(${nomFiliale(direction.remonterDividende.filialeId)})`,
+    )
+  }
+  if (direction.lancerDueDiligence !== undefined) {
+    lignes.push(
+      `Due diligence — ${nomCible(direction.lancerDueDiligence.cibleId)} ` +
+        `(budget ${FORMAT_EURO.format(direction.lancerDueDiligence.budget)})`,
+    )
+  }
+  if (direction.faireOffre !== undefined) {
+    lignes.push(
+      `Offre ferme — ${nomCible(direction.faireOffre.cibleId)} : ` +
+        `${FORMAT_EURO.format(direction.faireOffre.montant)}` +
+        (direction.faireOffre.earnOutPct !== undefined
+          ? ` (earn-out ${Math.round(direction.faireOffre.earnOutPct * 100)} %)`
+          : ''),
+    )
+  }
+  if (direction.monterLBO !== undefined) {
+    lignes.push(
+      `Financement LBO — levier ${direction.monterLBO.levier.toLocaleString('fr-FR')} × EBITDA`,
+    )
+  }
+  if (direction.demanderWaiver === true) {
+    lignes.push('Waiver de covenant — demande au pool bancaire')
+  }
+  if (direction.ouvrirProcedure === true) {
+    lignes.push("Dépôt de bilan — ouverture d'un redressement judiciaire")
   }
   return lignes
 }
@@ -114,8 +186,19 @@ export function Cockpit() {
   const projection = projectionTreso(etat, NB_MOIS_PROJECTION)
   const bfr = calculerBFR(etat)
   const acte = acteCourant(etat)
-  const ongletActif: Onglet = acte >= 3 ? onglet : 'GUICHET'
-  const parapheur = lignesParapheur(direction)
+  const groupeVisible = etat.groupe !== undefined
+  const ongletActif: Onglet =
+    onglet === 'GROUPE' && groupeVisible
+      ? 'GROUPE'
+      : onglet === 'DIRECTION' && acte >= 3
+        ? 'DIRECTION'
+        : 'GUICHET'
+  const parapheur = lignesParapheur(direction, etat)
+  // Ratio du covenant : fonction PURE du moteur appliquée aux comptes consolidés du dernier
+  // rapport (même convention que le turnResolver) — jamais persisté, peut valoir +Infinity.
+  const consoDernierRapport = dernierRapport?.consolidation ?? null
+  const ratioCovenant =
+    consoDernierRapport !== null ? ratioDetteNetteEbitda(consoDernierRapport) : null
 
   async function cloturer(decisions: DecisionsMensuelles): Promise<void> {
     // Le parapheur de direction part avec les décisions du guichet, puis se vide.
@@ -157,7 +240,7 @@ export function Cockpit() {
       <main className="mx-auto grid w-full max-w-6xl grid-cols-1 items-start gap-4 px-4 py-4 lg:grid-cols-3">
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
           {acte >= 3 && (
-            <div role="tablist" aria-label="Volets du cockpit" className="flex gap-2">
+            <div role="tablist" aria-label="Volets du cockpit" className="flex flex-wrap gap-2">
               <button
                 type="button"
                 role="tab"
@@ -176,6 +259,17 @@ export function Cockpit() {
               >
                 Direction
               </button>
+              {groupeVisible && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={ongletActif === 'GROUPE'}
+                  onClick={() => setOnglet('GROUPE')}
+                  className={classeOnglet(ongletActif === 'GROUPE')}
+                >
+                  Groupe
+                </button>
+              )}
             </div>
           )}
 
@@ -190,7 +284,7 @@ export function Cockpit() {
               <Echeancier echeances={echeances} bfr={bfr} />
               <GraphiqueTreso historique={etat.historique} />
             </>
-          ) : (
+          ) : ongletActif === 'DIRECTION' ? (
             <>
               <Organigramme
                 nomEntreprise={etat.entreprise.nom}
@@ -237,8 +331,94 @@ export function Cockpit() {
                   setDirection(({ leveeDeFonds: _retire, ...reste }) => reste)
                 }
               />
+              {etat.groupe === undefined && (
+                <CreationHolding
+                  enAttente={direction.creerHolding === true}
+                  onCreer={() => setDirection((d) => ({ ...d, creerHolding: true }))}
+                  onAnnuler={() =>
+                    setDirection(({ creerHolding: _retire, ...reste }) => reste)
+                  }
+                />
+              )}
             </>
-          )}
+          ) : etat.groupe !== undefined ? (
+            <>
+              <BanniereProcedure
+                procedure={etat.procedure ?? null}
+                cessation={etat.cessation}
+                moisCourant={etat.meta.mois}
+                ouvertureEnAttente={direction.ouvrirProcedure === true}
+                onOuvrirProcedure={() =>
+                  setDirection((d) => ({ ...d, ouvrirProcedure: true }))
+                }
+                onAnnulerOuverture={() =>
+                  setDirection(({ ouvrirProcedure: _retire, ...reste }) => reste)
+                }
+              />
+              <HoldingFiliales
+                groupe={etat.groupe}
+                feesEnAttente={direction.verserManagementFees ?? null}
+                dividendeEnAttente={direction.remonterDividende ?? null}
+                optionIFEnAttente={direction.opterIntegrationFiscale === true}
+                onFixerFees={(demande) =>
+                  setDirection((d) => ({ ...d, verserManagementFees: demande }))
+                }
+                onAnnulerFees={() =>
+                  setDirection(({ verserManagementFees: _retire, ...reste }) => reste)
+                }
+                onRemonterDividende={(demande) =>
+                  setDirection((d) => ({ ...d, remonterDividende: demande }))
+                }
+                onAnnulerDividende={() =>
+                  setDirection(({ remonterDividende: _retire, ...reste }) => reste)
+                }
+                onOpterIntegrationFiscale={() =>
+                  setDirection((d) => ({ ...d, opterIntegrationFiscale: true }))
+                }
+                onAnnulerOptionIF={() =>
+                  setDirection(({ opterIntegrationFiscale: _retire, ...reste }) => reste)
+                }
+              />
+              <PipelineMA
+                cibles={etat.ciblesMA ?? []}
+                lboDejaEnCours={etat.lboEnCours !== undefined}
+                alertesDuMois={dernierRapport?.alertes ?? []}
+                ddEnAttente={direction.lancerDueDiligence ?? null}
+                offreEnAttente={direction.faireOffre ?? null}
+                lboEnAttente={direction.monterLBO ?? null}
+                onLancerDD={(demande) =>
+                  setDirection((d) => ({ ...d, lancerDueDiligence: demande }))
+                }
+                onAnnulerDD={() =>
+                  setDirection(({ lancerDueDiligence: _retire, ...reste }) => reste)
+                }
+                onFaireOffre={(offre, lbo) =>
+                  setDirection(({ monterLBO: _remplace, ...reste }) => ({
+                    ...reste,
+                    faireOffre: offre,
+                    ...(lbo !== null
+                      ? { monterLBO: { cibleId: offre.cibleId, levier: lbo.levier } }
+                      : {}),
+                  }))
+                }
+                onAnnulerOffre={() =>
+                  setDirection(({ faireOffre: _offre, monterLBO: _lbo, ...reste }) => reste)
+                }
+              />
+              <CovenantLBO
+                lbo={etat.lboEnCours ?? null}
+                ratio={ratioCovenant}
+                waiverEnAttente={direction.demanderWaiver === true}
+                onDemanderWaiver={() =>
+                  setDirection((d) => ({ ...d, demanderWaiver: true }))
+                }
+                onAnnulerWaiver={() =>
+                  setDirection(({ demanderWaiver: _retire, ...reste }) => reste)
+                }
+              />
+              <ConsolidationVue conso={consoDernierRapport} />
+            </>
+          ) : null}
         </div>
 
         <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-36">

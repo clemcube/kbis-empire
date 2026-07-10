@@ -135,6 +135,9 @@ export interface FilialeEtat {
   detteFinanciere: number
   managementFeesMensuels: number
   acquiseAuMois: MoisDeJeu
+  /** P5 — résultat fiscal approché de la filiale cumulé sur l'année civile (Σ EBITDA tiré − fees) :
+   * IS individuel à la bascule d'année, sauf périmètre intégré. Optionnel : compat sauvegardes. */
+  resultatFiscalAnnee?: number
   /** Garantie d'actif-passif négociée au closing (fenêtre légale GROWTH_2026.ma). */
   gap?: { plafondPctPrix: number; prixAcquisition: number; dureeMois: number }
   /** Squelettes non révélés par la due diligence — chaque mois, une proba seedée les révèle. */
@@ -171,6 +174,8 @@ export interface LboEnCours {
 export interface ProcedureCollectiveEtat {
   etape: EtapeProcedure
   moisRestants: number
+  /** Durée totale de la période d'observation fixée par le tribunal (resoudreRedressement). */
+  observationMoisTotal: number
 }
 
 export interface Irregularites {
@@ -344,6 +349,8 @@ export interface EtatPartie {
   ciblesMA?: CibleMA[]
   /** Procédure collective en cours (RJ/sauvegarde : dettes gelées pendant l'observation). */
   procedure?: ProcedureCollectiveEtat
+  /** Plan de continuation homologué : apurement mensuel du passif gelé (issue du RJ). */
+  planApurement?: { mensualite: number; moisRestants: number }
 }
 
 export interface DecisionsMensuelles {
@@ -393,6 +400,9 @@ export interface DecisionsMensuelles {
   reprendreALaBarre?: boolean
   /** Négocier un waiver auprès du pool bancaire en cas de bris de covenant à la clôture. */
   demanderWaiver?: boolean
+  /** Déposer le bilan (acte IV, en cessation des paiements) : ouverture d'un redressement
+   * judiciaire — période d'observation seedée, dettes antérieures gelées jusqu'au jugement. */
+  ouvrirProcedure?: boolean
 }
 
 export interface ResultatTour {
