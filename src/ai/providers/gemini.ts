@@ -5,7 +5,7 @@ import type { ChatMsg, ChatOpts, ProviderIA } from '../provider'
 
 const URL_BASE_GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models'
 // Modèle du tier gratuit AI Studio, bon en français — réglable par configuration (design).
-export const MODELE_GEMINI_DEFAUT = 'gemini-2.0-flash'
+export const MODELE_GEMINI_DEFAUT = 'gemini-3.6-flash'
 
 export interface ConfigGemini {
   cleApi: string
